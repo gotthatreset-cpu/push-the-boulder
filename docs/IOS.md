@@ -26,6 +26,52 @@ ready, the host cannot sign it.
 compiles, and is covered by tests that assert behaviour rather than looks. None
 of it has run on an iPhone.
 
+## Building it without a Mac: GitHub Actions
+
+`.github/workflows/ios.yml` runs the build on GitHub's `macos-14` runner,
+which has Xcode. Push, or run the workflow by hand, and it produces an
+**unsigned IPA** as a downloadable artifact.
+
+What it does:
+
+1. Installs Godot 4.7.2 and the matching export templates (cached between
+   runs).
+2. Imports the project as a separate pass, so an import error does not hide
+   behind an export failure.
+3. **Runs the validate suite and fails the build if it does not pass** -
+   there is no point producing an IPA of a broken game.
+4. Exports the Xcode project.
+5. Builds with `CODE_SIGNING_ALLOWED=NO`, which is what makes this possible
+   without an Apple Developer account.
+6. Packages the `.app` into `Payload/` and zips it into a `.ipa`.
+
+### Unsigned means it will not install by tapping it
+
+An unsigned IPA is a real app with no signature. iOS will not run it until
+something signs it with a certificate tied to an Apple ID. Your options:
+
+| Route | Needs | Lasts |
+|---|---|---|
+| **Sideloadly** or **AltStore** on a computer | a free Apple ID | 7 days, then re-sign |
+| **Xcode** on a Mac | a free Apple ID | 7 days |
+| Apple Developer Program | $99/year | 1 year |
+| TestFlight / App Store | $99/year | - |
+
+The seven-day limit is Apple's, for free accounts, and nothing in this
+project changes it.
+
+### Signing it in CI instead
+
+Add repository secrets and the workflow will use them:
+
+- `APPLE_TEAM_ID` - your ten-character Team ID, substituted for the
+  placeholder in `export_presets.cfg`.
+- `IOS_BUNDLE_ID` - your own reverse-DNS identifier.
+
+Those two alone still produce an unsigned build; full CI signing also needs
+the certificate and provisioning profile imported into the runner's keychain,
+which is a larger piece of work and is not set up here.
+
 ## What you do on a Mac
 
 1. Copy this project over, and install Godot 4.7.2 and the matching export
