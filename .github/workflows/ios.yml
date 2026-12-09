@@ -1,0 +1,188 @@
+name: iOS IPA
+
+# An iOS build needs macOS and Xcode, which this project is not developed on.
+# GitHub's macOS runners have both, so the build happens here instead.
+#
+# The IPA produced is UNSIGNED unless you add the secrets below. An unsigned
+# IPA cannot be installed by tapping it - it has to be signed, either by
+# Xcode, or by a sideloading tool such as Sideloadly or AltStore using your
+# own Apple ID. See docs/IOS.md.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md']
+
+env:
+  GODOT_VERSION: 4.7.2
+  GODOT_RELEASE: 4.7.2-stable
+  GODOT_DIR: 4.7.2.stable
+
+jobs:
+  build:
+    name: Build unsigned IPA
+    runs-on: macos-14
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show the toolchain we actually got
+        run: |
+          sw_vers
+          xcodebuild -version
+          echo "Xcode path: $(xcode-select -p)"
+
+      - name: Cache Godot and export templates
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/Library/Application Support/Godot/export_templates
+          key: godot-${{ env.GODOT_RELEASE }}-macos
+
+      - name: Install Godot
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p ~/godot
+          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}"
+
+          curl -fL --retry 3 -o /tmp/godot.zip \
+            "${BASE}/Godot_v${GODOT_RELEASE}_macos.universal.zip"
+          unzip -q /tmp/godot.zip -d ~/godot
+
+          # The export templates must land in the exact versioned directory
+          # Godot looks in, or the export fails with "no export template
+          # found" - which reads like a project problem and is not one.
+          curl -fL --retry 3 -o /tmp/templates.tpz \
+            "${BASE}/Godot_v${GODOT_RELEASE}_export_templates.tpz"
+          mkdir -p "$HOME/Library/Application Support/Godot/export_templates"
+          unzip -q /tmp/templates.tpz -d /tmp/templates
+          mv /tmp/templates/templates \
+            "$HOME/Library/Application Support/Godot/export_templates/${GODOT_DIR}"
+
+      - name: Point at the Godot binary
+        run: |
+          set -euo pipefail
+          GODOT_BIN="$HOME/godot/Godot.app/Contents/MacOS/Godot"
+          chmod +x "$GODOT_BIN"
+          # Gatekeeper will refuse a quarantined binary; curl does not set the
+          # flag, but clearing it costs nothing and fails harmlessly.
+          xattr -dr com.apple.quarantine "$HOME/godot/Godot.app" || true
+          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
+          "$GODOT_BIN" --version
+
+      - name: Use a real Team ID if one was provided
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID }}
+        run: |
+          set -euo pipefail
+          if [ -n "${TEAM_ID:-}" ]; then
+            sed -i '' "s/XXXXXXXXXX/${TEAM_ID}/" export_presets.cfg
+            echo "Team ID substituted."
+          else
+            echo "No APPLE_TEAM_ID secret: building unsigned with the placeholder."
+          fi
+          if [ -n "${BUNDLE_ID:-}" ]; then
+            sed -i '' "s|com.example.pushtheboulder|${BUNDLE_ID}|" export_presets.cfg
+            echo "Bundle identifier substituted."
+          fi
+
+      - name: Import the project
+        run: |
+          set -euo pipefail
+          # Importing is a separate pass on purpose. Doing it inside the
+          # export hides import errors behind an export failure, and the
+          # first import of a fresh checkout has no cache to lean on.
+          "$GODOT_BIN" --headless --path . --import 2>&1 | tail -20
+
+      - name: Run the test suites
+        run: |
+          set -euo pipefail
+          # If the game is broken there is no point producing an IPA of it.
+          # stderr is captured separately because a GDScript parse error can
+          # present as a suite that silently skips its checks.
+          "$GODOT_BIN" --headless --path . res://scenes/test/validate.tscn \
+            >/tmp/validate.log 2>/tmp/validate.err || true
+          tail -5 /tmp/validate.log
+          grep -E "^(ERROR|SCRIPT ERROR)" /tmp/validate.err | head -10 || true
+          grep -q "ALL GOOD" /tmp/validate.log || {
+            echo "::error::validate suite did not pass"; exit 1; }
+
+      - name: Export the Xcode project
+        run: |
+          set -euo pipefail
+          mkdir -p build/ios
+          # Godot writes the Xcode project beside the named output path.
+          "$GODOT_BIN" --headless --path . \
+            --export-release "iOS" "$PWD/build/ios/PushTheBoulder.ipa" \
+            2>&1 | tail -30 || true
+          echo "--- what the export produced ---"
+          find build/ios -maxdepth 2 | head -40
+
+      - name: Build the app, unsigned
+        run: |
+          set -euo pipefail
+          PROJECT=$(find build/ios -maxdepth 2 -name "*.xcodeproj" | head -1)
+          if [ -z "$PROJECT" ]; then
+            echo "::error::Godot did not produce an Xcode project."
+            echo "Contents of build/ios:"; find build/ios | head -60
+            exit 1
+          fi
+          echo "Building $PROJECT"
+          SCHEME=$(xcodebuild -project "$PROJECT" -list \
+            | awk '/Schemes:/{f=1;next} f&&NF{print $1;exit}')
+          echo "Scheme: $SCHEME"
+
+          # CODE_SIGNING_ALLOWED=NO is what makes this possible without an
+          # Apple Developer account. The result is a real .app that simply
+          # has no signature, which a sideloading tool adds later.
+          xcodebuild \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$PWD/build/derived" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            ENABLE_BITCODE=NO \
+            | tail -40
+
+      - name: Package the IPA
+        run: |
+          set -euo pipefail
+          APP=$(find build/derived -maxdepth 4 -name "*.app" -type d | head -1)
+          if [ -z "$APP" ]; then
+            echo "::error::No .app was built."
+            find build/derived -maxdepth 4 -type d | head -40
+            exit 1
+          fi
+          echo "Packaging $APP"
+          # An IPA is a zip with the app inside a folder called Payload.
+          rm -rf /tmp/Payload && mkdir -p /tmp/Payload
+          cp -R "$APP" /tmp/Payload/
+          mkdir -p dist
+          (cd /tmp && zip -qry "$GITHUB_WORKSPACE/dist/PushTheBoulder-unsigned.ipa" Payload)
+          ls -lh dist/
+
+      - name: Upload the IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: PushTheBoulder-unsigned-ipa
+          path: dist/*.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload the Xcode project too
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcode-project
+          path: build/ios
+          if-no-files-found: warn
+          retention-days: 7

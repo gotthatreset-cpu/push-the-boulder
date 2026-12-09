@@ -1,0 +1,8 @@
+# The macOS runner checks this out and runs shell from it; mixed line endings
+# there turn into "bad interpreter" and other noise. Normalise text, leave
+# binaries alone.
+* text=auto eol=lf
+*.png binary
+*.ogg binary
+*.wav binary
+*.jpg binary
