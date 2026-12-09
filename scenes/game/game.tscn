@@ -1,0 +1,32 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scripts/game2d/game_world.gd" id="1_world"]
+[ext_resource type="PackedScene" path="res://scenes/ui/hud.tscn" id="2_hud"]
+[ext_resource type="PackedScene" path="res://scenes/ui/shop.tscn" id="3_shop"]
+[ext_resource type="PackedScene" path="res://scenes/ui/pause_menu.tscn" id="4_pause"]
+[ext_resource type="Script" path="res://scripts/world/zone_hazards.gd" id="5_zonehaz"]
+[ext_resource type="Script" path="res://scripts/world/random_events.gd" id="6_events"]
+[ext_resource type="Script" path="res://scripts/mobile/touch_controls.gd" id="7_touch"]
+
+[node name="Game" type="Node2D"]
+
+[node name="World" type="Node2D" parent="."]
+script = ExtResource("1_world")
+
+[node name="ZoneHazards" type="Node" parent="."]
+script = ExtResource("5_zonehaz")
+boulder_path = NodePath("../World/Boulder")
+
+[node name="RandomEvents" type="Node" parent="."]
+script = ExtResource("6_events")
+boulder_path = NodePath("../World/Boulder")
+slope_path = NodePath("../World/Slope")
+
+[node name="HUD" parent="." instance=ExtResource("2_hud")]
+
+[node name="Shop" parent="." instance=ExtResource("3_shop")]
+
+[node name="PauseMenu" parent="." instance=ExtResource("4_pause")]
+
+[node name="TouchControls" type="CanvasLayer" parent="."]
+script = ExtResource("7_touch")

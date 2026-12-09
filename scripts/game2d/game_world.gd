@@ -1,0 +1,316 @@
+class_name GameWorld
+extends Node2D
+## The game, in two dimensions.
+##
+## Owns the hill, the rock, the climber and the run lifecycle. This is the 2D
+## replacement for Mountain + Boulder + Player + CameraRig + RunController +
+## SkyRig + ZoneVisuals, and it is about a fifth of their combined size,
+## because most of what those did was fight three dimensions.
+##
+## The run lifecycle is kept exactly: place the rock at the selected camp,
+## start the run, report height, notice when the rock gets away, award Grit,
+## go again after a pause.
+
+signal run_summary(peak_height: float, grit_earned: float)
+
+@export_group("Placement")
+## Minimum distance up the hill the rock starts. Far enough that there is real
+## ground to lose when it slips, rather than instantly bottoming out.
+##
+## This is a FLOOR, not the position: the run begins at whichever checkpoint
+## camp is selected, and only the bottom camp falls back to this.
+@export var boulder_start_distance: float = 12.0
+## Start from the selected camp. Off means always start at the floor above,
+## which is what the early-stage tests assume.
+@export var use_camps: bool = true
+## How far down-hill of the rock the climber stands, in metres.
+@export var climber_back_off: float = 1.5
+
+@export_group("Flow")
+@export var restart_delay: float = 2.6
+@export var auto_restart: bool = true
+
+@export_group("Camera")
+## Metres of the hill to keep in view vertically.
+@export var camera_view_metres: float = 13.0
+@export var camera_smoothing: float = 5.0
+## How far ahead of the rock the camera leads, in metres.
+@export var camera_lead: float = 2.2
+
+var slope: Slope
+var terrain: TerrainView
+var sky: SkyView
+var boulder: Boulder2D
+var climber: Climber
+var pusher: Pusher
+var hazards: HazardField
+var camera: Camera2D
+
+## The rock's height on the hill when this run began.
+##
+## SEPARATE FROM GameState.run_start_altitude ON PURPOSE. That one is the
+## altitude the run CLAIMS to start at, and camps - and one playtest - move it
+## to begin a run part-way up the mountain without moving the hill. If the
+## climb were measured against it, moving it would cancel itself out and the
+## rock would never appear to cross a zone boundary.
+var _run_origin_height: float = 0.0
+var _restarting: bool = false
+var _shake: float = 0.0
+var _camera_at: Vector2 = Vector2.ZERO
+
+
+func _ready() -> void:
+	add_to_group("run_controller")
+
+	slope = Slope.new()
+	slope.name = "Slope"
+	add_child(slope)
+
+	# Sky first, on its own layer behind everything.
+	var sky_layer := CanvasLayer.new()
+	sky_layer.name = "SkyLayer"
+	sky_layer.layer = -10
+	add_child(sky_layer)
+	sky = SkyView.new()
+	sky.name = "Sky"
+	sky_layer.add_child(sky)
+
+	terrain = TerrainView.new()
+	terrain.name = "Terrain"
+	terrain.setup(slope)
+	add_child(terrain)
+
+	boulder = Boulder2D.new()
+	boulder.name = "Boulder"
+	boulder.setup(slope)
+	add_child(boulder)
+
+	climber = Climber.new()
+	climber.name = "Climber"
+	climber.setup(slope)
+	add_child(climber)
+
+	hazards = HazardField.new()
+	hazards.name = "Hazards"
+	hazards.setup(slope)
+	add_child(hazards)
+
+	pusher = Pusher.new()
+	pusher.name = "Pusher"
+	pusher.boulder = boulder
+	add_child(pusher)
+
+	camera = Camera2D.new()
+	camera.name = "Camera"
+	camera.enabled = true
+	add_child(camera)
+
+	boulder.rolled_back.connect(_on_rolled_back)
+	EventBus.run_ended.connect(_on_run_ended)
+	EventBus.zone_changed.connect(_on_zone_changed)
+	EventBus.camera_shake_requested.connect(_on_shake)
+
+	_apply_zone_palette(ZoneManager.index_at_height(0.0))
+	begin_run()
+
+
+func _exit_tree() -> void:
+	if EventBus.run_ended.is_connected(_on_run_ended):
+		EventBus.run_ended.disconnect(_on_run_ended)
+	if EventBus.zone_changed.is_connected(_on_zone_changed):
+		EventBus.zone_changed.disconnect(_on_zone_changed)
+	if EventBus.camera_shake_requested.is_connected(_on_shake):
+		EventBus.camera_shake_requested.disconnect(_on_shake)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("restart_run"):
+		begin_run()
+
+
+func begin_run() -> void:
+	_restarting = false
+	slope.refresh_now()
+
+	# The rock type can change between runs, so it is applied before the rock
+	# is placed - its radius decides where "resting on the surface" is.
+	BoulderCatalog.apply_to(boulder)
+
+	var distance := boulder_start_distance
+	if use_camps:
+		# ASK CampManager, do not recompute it. It adds a half-metre lift
+		# over the camp's altitude, because a height -> distance -> height
+		# round trip lands a hair BELOW the boundary and the player resumes
+		# at "Glacier Camp" while the HUD says Snowline. Reimplementing this
+		# lookup here is exactly how that bug came back.
+		distance = CampManager.selected_distance(slope, boulder_start_distance)
+
+	# Where on the hill this run begins, from the hill's own geometry. Zones
+	# key off it, so it must be the real altitude rather than an assumed zero.
+	_run_origin_height = slope.height_at_distance(distance)
+	GameState.run_start_altitude = _run_origin_height
+
+	hazards.clear_all()
+	boulder.place_at(distance)
+	boulder.freeze(false)
+	climber.distance = maxf(distance - boulder.radius - climber_back_off, 0.0)
+	climber.slipping = false
+	pusher.reset()
+
+	_camera_at = _camera_target()
+	GameState.start_run()
+
+
+func _physics_process(delta: float) -> void:
+	if GameState.ui_blocking:
+		return
+
+	var wants := Input.is_action_pressed("push") and GameState.run_active
+	# Hands on the rock: braced, unless you have slipped or run out.
+	boulder.braced = GameState.run_active 		and not pusher.is_slipping() and not pusher.is_exhausted()
+	var force := pusher.step(delta, wants)
+	boulder.step(delta, force)
+	hazards.update(boulder)
+
+	# The climber walks behind the rock, always one radius plus a stride back.
+	var wanted := boulder.distance - boulder.radius - climber_back_off
+	climber.distance = lerpf(
+		climber.distance, maxf(wanted, 0.0),
+		1.0 - exp(-12.0 * delta)
+	)
+	climber.effort = 0.0 if not pusher.is_pushing() \
+		else clampf(pusher.stamina_ratio() * 0.4 + 0.6, 0.0, 1.0)
+	climber.slipping = pusher.is_slipping() or pusher.is_exhausted()
+	# Put the hands on the near face of the rock, so they touch it rather
+	# than hovering at a guessed distance - the bug that took three attempts
+	# to fix in the 3D build.
+	var rock_centre := slope.point_at_distance(boulder.distance) \
+		+ slope.normal_at(boulder.distance) * boulder.radius
+	var toward := (rock_centre - slope.point_at_distance(climber.distance))
+	if toward.length() > 0.001:
+		climber.hand_target = rock_centre - toward.normalized() * boulder.radius
+	climber.step(delta, boulder.velocity)
+
+	if GameState.run_active:
+		GameState.report_height(
+			boulder.height() - _run_origin_height,
+			_boulder_world_position()
+		)
+
+	_update_camera(delta)
+	_update_sky()
+
+
+func _boulder_world_position() -> Vector2:
+	return boulder.position
+
+
+func _camera_target() -> Vector2:
+	var ahead := boulder.distance + camera_lead
+	var point := slope.point_at_distance(ahead)
+	# Lift the focus a little so the rock sits in the lower half of the
+	# frame, which is where the ground is.
+	return Slope.to_pixels(point + slope.normal_at(ahead) * 2.4)
+
+
+func _update_camera(delta: float) -> void:
+	_camera_at = _camera_at.lerp(
+		_camera_target(), 1.0 - exp(-camera_smoothing * delta)
+	)
+	var offset := Vector2.ZERO
+	if _shake > 0.0:
+		_shake = maxf(_shake - delta * 1.8, 0.0)
+		var amount := _shake * _shake * 18.0
+		offset = Vector2(randf_range(-amount, amount), randf_range(-amount, amount))
+	camera.position = _camera_at + offset
+
+	# ZOOM OFF THE SHORTER AXIS, not the height.
+	#
+	# Framing by height alone was fine on a 16:9 monitor and wrong on a
+	# phone: in portrait a fixed 13 m of height left barely two metres of
+	# hill either side of the rock, and in landscape it zoomed so far out
+	# that the climber was a few pixels tall. Measuring the short axis gives
+	# the same sense of scale in both, and the long axis simply shows more.
+	var view := get_viewport().get_visible_rect().size
+	var short_axis := minf(view.x, view.y)
+	var wanted := short_axis / (camera_view_metres * Slope.PIXELS_PER_METRE)
+	camera.zoom = Vector2(wanted, wanted)
+
+	terrain.focus_distance = boulder.distance
+
+
+func _update_sky() -> void:
+	sky.view_size = get_viewport().get_visible_rect().size
+	sky.camera_at = _camera_at
+	sky.altitude_fraction = clampf(GameState.current_height / 3000.0, 0.0, 1.0)
+	sky.queue_redraw()
+
+
+func _on_shake(trauma: float) -> void:
+	_shake = clampf(_shake + trauma, 0.0, 1.2)
+
+
+func _on_rolled_back() -> void:
+	EventBus.boulder_rolled_back.emit()
+	if GameState.run_active:
+		GameState.end_run(_boulder_world_position())
+
+
+func _on_zone_changed(index: int, _zone_name: String) -> void:
+	_apply_zone_palette(index)
+
+
+## Zone colours come from data/zones.json, the same file the 3D build read.
+## ONE writer: this function owns the palette and nothing else touches it.
+func _apply_zone_palette(index: int) -> void:
+	var zone := ZoneManager.zone(index)
+	var id := String(zone.get("id", "meadow"))
+	var ground := _colour(zone.get("ground_colour", ""), Color(0.36, 0.42, 0.26))
+
+	terrain.set_palette(
+		ground,
+		ground.darkened(0.42),
+		ground.lightened(0.22),
+		ground.lightened(0.10).lerp(Color(0.35, 0.6, 0.2), 0.35),
+		id in ["meadow", "forest"]
+	)
+
+	var sky_top := _colour(zone.get("sky_colour", ""), Color(0.38, 0.60, 0.86))
+	sky.set_palette(
+		sky_top,
+		sky_top.lerp(Color(0.95, 0.96, 0.98), 0.62),
+		sky_top.lerp(Color(0.40, 0.44, 0.48), 0.55),
+		sky_top.lerp(Color(0.72, 0.78, 0.84), 0.70)
+	)
+	# Above the clouds there are no ridges left to see, and in space there is
+	# no air to hold a cloud up.
+	sky.ridges_visible = id not in ["clouds", "space"]
+	sky.clouds_visible = id != "space"
+	sky.stars_visible = id in ["storm", "clouds", "space"]
+	sky.queue_redraw()
+
+
+static func _colour(raw: Variant, fallback: Color) -> Color:
+	var text := String(raw)
+	if text.is_empty() or not Color.html_is_valid(text):
+		return fallback
+	return Color.html(text)
+
+
+func _on_run_ended(peak_height: float, grit_earned: float) -> void:
+	run_summary.emit(peak_height, grit_earned)
+	# NOTE: do not emit grit_awarded here. GameState owns the economy and
+	# emits it itself from end_run() with the rock's position; emitting again
+	# produced two floaters for the same payout.
+	boulder.freeze(true)
+	if auto_restart and not _restarting:
+		_restarting = true
+		_schedule_restart()
+
+
+func _schedule_restart() -> void:
+	var timer := get_tree().create_timer(restart_delay)
+	await timer.timeout
+	# The player may have hit R in the meantime.
+	if _restarting:
+		begin_run()

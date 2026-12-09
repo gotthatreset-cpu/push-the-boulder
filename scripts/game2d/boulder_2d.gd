@@ -1,0 +1,321 @@
+class_name Boulder2D
+extends Node2D
+## The rock.
+##
+## WHY THIS IS NOT A RigidBody2D.
+##
+## The 3D version used a RigidBody3D and let the physics engine work out where
+## the rock went. In two dimensions the whole game happens along one line - the
+## hill - so the rock has exactly one degree of freedom: how far up it is. A
+## hand-solved 1D simulation along that line is:
+##
+##   - deterministic, so a playtest run gives the same answer every time and
+##     pacing can be asserted rather than hoped for;
+##   - immune to the tunnelling and jitter a fast circle on a polyline gets;
+##   - exactly the force balance the 3D game had, so the climb rate carries
+##     over instead of having to be re-tuned by feel.
+##
+## The force balance, unchanged from the 3D game:
+##
+##     F = F_push - m*g*sin(incline) - damping*v
+##     a = F / m
+##
+## The rock still SPINS and still sits on the surface - that is drawing, and
+## drawing follows the simulation rather than driving it.
+
+signal slipped(severity: float)
+signal rolled_back
+
+## Radius in metres. Drives the drawn size and the mass together, so changing
+## boulder type stays one number.
+@export var radius: float = 1.35: set = _set_radius
+## Mass in kilograms at radius 1.35, scaled by volume if the radius changes.
+@export var base_mass: float = 900.0
+## Rolling resistance. Velocity-proportional, in newtons per metre/second.
+@export var roll_damp: float = 0.25
+
+## How much of gravity the climber holds off while their hands are on the
+## rock but they are not actively pushing.
+##
+## WITHOUT THIS THE GAME HAS NO DRAMA. Gravity pulls 2612 N on the starting
+## rock and a fresh climber pushes 3600 N, so the margin is thin by design -
+## it is a grind. But with nothing bracing it, letting go of the button for a
+## third of a second cost more ground than two seconds of pushing could win
+## back, and "the boulder got away" stopped being an event: it was just what
+## happened constantly.
+##
+## Braced, the rock creeps back while you catch your breath and only truly
+## runs away when you slip or your stamina goes - which is the moment the
+## whole game is about.
+const BRACE_FRACTION := 0.72
+
+## Metres per second squared, DELIBERATELY NOT the project's 2D gravity
+## setting.
+##
+## That setting is in PIXELS per second squared and defaults to 980; dividing
+## it by the 48 px/m draw scale gives 20.4 m/s², more than twice Earth. The
+## first smoke test of the 2D game had the rock rolling four metres backwards
+## with the push held down, because 900 kg at 20.4 m/s² on a 14° slope needs
+## 4443 N to hold and the player can produce 3600 N.
+##
+## 12.0 is the value the 3D build used (physics/3d/default_gravity), and the
+## whole upgrade economy was balanced against it.
+const GRAVITY := 12.0
+
+## Surfaces the rock can be on, matching the 3D version exactly.
+##   friction  scales rolling resistance
+##   damp      extra resistance (mud is sticky, ice is not)
+##   push      how much of your push survives the surface
+const SURFACES := {
+	"rock": { "friction": 1.0, "damp": 0.0, "push": 1.0, "priority": 0 },
+	"mud": { "friction": 1.0, "damp": 1.4, "push": 0.70, "priority": 1 },
+	"ice": { "friction": 0.08, "damp": 0.0, "push": 1.0, "priority": 2 },
+}
+
+## Distance along the hill, in metres. The single state variable.
+var distance: float = 0.0
+## Velocity along the hill, metres per second. Positive is up-hill.
+var velocity: float = 0.0
+## Spin, radians. Cosmetic, derived from distance travelled.
+var spin: float = 0.0
+
+var mass: float = 900.0
+## The zone's gravity multiplier, as last applied. Space makes the rock
+## light; the test reads this rather than inferring it from motion.
+var gravity_scale: float = 1.0
+## Rolling resistance as last applied, including whatever the surface added.
+var effective_damp: float = 0.0
+var _slope: Slope = null
+var _surface_counts: Dictionary = {}
+var _frozen: bool = false
+## Newtons applied by something other than the player this frame - wind
+## gusts, mostly. Cleared every step, so a caller must keep applying it.
+var external_force: float = 0.0
+## True while the climber has hands on the rock. Set by whoever is pushing.
+var braced: bool = false
+## Highest distance reached this run, for roll-back detection.
+var _high_water: float = 0.0
+var _rolled_back_fired: bool = false
+
+var _body_colour := Color(0.47, 0.45, 0.43)
+var _shade_colour := Color(0.33, 0.31, 0.30)
+var _speck_colour := Color(0.58, 0.56, 0.53)
+var _specks: Array[Vector3] = []
+
+
+func _ready() -> void:
+	# AudioManager finds the rock by group, for the rumble and footsteps.
+	add_to_group("boulder")
+	_set_radius(radius)
+	_build_specks()
+
+
+func setup(slope: Slope) -> void:
+	_slope = slope
+
+
+func _set_radius(value: float) -> void:
+	radius = maxf(value, 0.1)
+	# Mass scales with volume, so a rock twice as wide is eight times the
+	# work - which is what makes the bigger boulders in the catalogue a real
+	# trade rather than a skin.
+	var ratio := radius / 1.35
+	mass = base_mass * ratio * ratio * ratio
+	queue_redraw()
+
+
+## Scatter a few darker specks so the rock reads as rough rather than as a
+## flat disc. Stored as (angle, radius_fraction, size) and rotated with the
+## spin, which is what sells the rolling.
+func _build_specks() -> void:
+	var rng := RandomNumberGenerator.new()
+	# A fixed seed: every rock looks the same every run, which matters
+	# because the specks are how you read the spin.
+	rng.seed = 12345
+	_specks.clear()
+	for i in 14:
+		_specks.append(Vector3(
+			rng.randf() * TAU,
+			rng.randf_range(0.18, 0.82),
+			rng.randf_range(0.06, 0.17)
+		))
+
+
+func set_colours(body: Color, shade: Color, speck: Color) -> void:
+	_body_colour = body
+	_shade_colour = shade
+	_speck_colour = speck
+	queue_redraw()
+
+
+func freeze(value: bool) -> void:
+	_frozen = value
+	if value:
+		velocity = 0.0
+
+
+## Place the rock at a distance along the hill with no motion.
+func place_at(new_distance: float) -> void:
+	distance = maxf(new_distance, 0.0)
+	velocity = 0.0
+	spin = 0.0
+	# A new run never starts in invisible mud: the surface counts are part of
+	# the rock's state and have to be cleared with the rest of it.
+	_surface_counts.clear()
+	external_force = 0.0
+	_high_water = distance
+	_rolled_back_fired = false
+	_sync_transform()
+
+
+## Which surface the rock is on, from whatever hazard patches claim it.
+func surface() -> String:
+	var best := "rock"
+	var best_priority := -1
+	for name: String in _surface_counts:
+		if int(_surface_counts[name]) <= 0:
+			continue
+		var priority := int(SURFACES.get(name, {}).get("priority", 0))
+		if priority > best_priority:
+			best_priority = priority
+			best = name
+	return best
+
+
+func enter_surface(name: String) -> void:
+	if not SURFACES.has(name):
+		return
+	_surface_counts[name] = int(_surface_counts.get(name, 0)) + 1
+
+
+func exit_surface(name: String) -> void:
+	if not _surface_counts.has(name):
+		return
+	_surface_counts[name] = maxi(int(_surface_counts[name]) - 1, 0)
+
+
+## The zone's gravity multiplier at the current run's altitude. Readable at
+## any time, not merely after a physics step - a test that asks "is the rock
+## light in space?" should not have to run the simulation first.
+func gravity_at_altitude() -> float:
+	gravity_scale = ZoneManager.gravity_scale_at_height(
+		GameState.run_start_altitude
+	)
+	return gravity_scale
+
+
+## Rolling resistance as it stands right now, including the surface.
+func current_damp() -> float:
+	var data: Dictionary = SURFACES.get(surface(), SURFACES["rock"])
+	effective_damp = roll_damp * float(data.get("friction", 1.0)) 		+ float(data.get("damp", 0.0))
+	return effective_damp
+
+
+## The surface's friction multiplier, which mud leaves alone and ice gives
+## away. Named for what the tests ask about.
+func surface_friction() -> float:
+	return float(SURFACES.get(surface(), {}).get("friction", 1.0))
+
+
+## How much of a push survives the surface underfoot.
+func surface_push_mult() -> float:
+	return float(SURFACES.get(surface(), {}).get("push", 1.0))
+
+
+func height() -> float:
+	if _slope == null:
+		return 0.0
+	return _slope.height_at_distance(distance)
+
+
+## Advance the simulation. `push_force` is newtons along the hill, already
+## scaled by stats, stamina and surface by whoever is pushing.
+func step(delta: float, push_force: float) -> void:
+	if _frozen or _slope == null or delta <= 0.0:
+		return
+
+	var incline := _slope.incline_at_distance(distance)
+	var surface_data: Dictionary = SURFACES.get(surface(), SURFACES["rock"])
+
+	# Gravity along the hill, which is what you are actually fighting.
+	var g := GRAVITY \
+		* ZoneManager.gravity_scale_at_height(GameState.run_start_altitude)
+	var gravity_force := -mass * g * sin(incline)
+
+	# Rolling resistance, always opposing motion.
+	var damp := roll_damp * float(surface_data.get("friction", 1.0)) \
+		+ float(surface_data.get("damp", 0.0))
+	var damp_force := -damp * velocity * mass * 0.1
+
+	# The brace only ever resists SLIDING BACK: it cannot help you climb.
+	var brace_force := 0.0
+	if braced and velocity <= 0.0:
+		brace_force = -gravity_force * BRACE_FRACTION
+
+	var acceleration := (
+		push_force + gravity_force + damp_force + brace_force + external_force
+	) / mass
+	external_force = 0.0
+	velocity += acceleration * delta
+	distance += velocity * delta
+
+	if distance < 0.0:
+		distance = 0.0
+		velocity = maxf(velocity, 0.0)
+
+	# Spin follows the distance rolled, so the rock never looks like it is
+	# sliding - the one thing that would give away that this is not physics.
+	spin += (velocity * delta) / maxf(radius, 0.01)
+
+	_track_rollback()
+	_sync_transform()
+
+
+## Fire `rolled_back` once per run when the rock loses more ground than the
+## player's Grip stat allows.
+func _track_rollback() -> void:
+	if distance > _high_water:
+		_high_water = distance
+		_rolled_back_fired = false
+		return
+	var lost := _high_water - distance
+	if lost >= GameState.rollback_limit and not _rolled_back_fired:
+		_rolled_back_fired = true
+		rolled_back.emit()
+
+
+## Apply a force this frame from something other than the player.
+func apply_force(newtons: float) -> void:
+	external_force += newtons
+
+
+## A slip: the rock gets away from you by `severity` metres of momentum.
+func slip(severity: float) -> void:
+	velocity -= absf(severity)
+	slipped.emit(severity)
+
+
+func _sync_transform() -> void:
+	if _slope == null:
+		return
+	# Sit the rock's centre one radius off the surface, along the normal.
+	var surface_point := _slope.point_at_distance(distance)
+	var centre := surface_point + _slope.normal_at(distance) * radius
+	position = Slope.to_pixels(centre)
+	queue_redraw()
+
+
+func _draw() -> void:
+	var r := radius * Slope.PIXELS_PER_METRE
+	draw_circle(Vector2.ZERO, r, _body_colour)
+	# A crescent of shade on the down-hill side, so the rock has a lit side.
+	draw_circle(Vector2(r * 0.22, r * 0.20), r * 0.86, _shade_colour)
+	draw_circle(Vector2(-r * 0.10, -r * 0.12), r * 0.80, _body_colour)
+	# Specks, rotated by the spin. This is what makes it read as ROLLING
+	# rather than sliding, and it is the whole reason the spin is tracked.
+	for speck: Vector3 in _specks:
+		var angle := speck.x + spin
+		var at := Vector2(cos(angle), sin(angle)) * (r * speck.y)
+		draw_circle(at, r * speck.z, _speck_colour)
+	# A rim, which keeps the rock readable against dark ground.
+	draw_arc(Vector2.ZERO, r, 0.0, TAU, 48, _shade_colour.darkened(0.25), r * 0.05)

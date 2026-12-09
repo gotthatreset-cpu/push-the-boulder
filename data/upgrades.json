@@ -1,0 +1,626 @@
+{
+	"_comment": [
+		"Upgrade definitions for Push the Boulder. Pure data - UpgradeManager",
+		"reads this at boot and nothing else needs to change to add content.",
+		"",
+		"cost(level) = round(base_cost * pow(growth, level))  // level is 0-based,",
+		"so level 0 costs exactly base_cost. growth defaults to the tree's growth;",
+		"an upgrade may override it.",
+		"",
+		"effects: applied in two passes - every 'add' first, then every 'mult'.",
+		"  add  -> stat += value * level",
+		"  mult -> stat *= pow(value, level)",
+		"A 'mult' below 1.0 is an improvement for stats where lower is better",
+		"(stamina_drain_mult, slip_severity_mult, regain_grip_at).",
+		"",
+		"requires: {\"upgrade\": id, \"level\": n} - must own n levels of that upgrade.",
+		"unlock:   {\"best_height\": m} - must have reached m metres at least once.",
+		"",
+		"HELPERS ARE A TREE. The goat, the villagers, the pulley, the arm and the",
+		"rockets are ordinary upgrades in a fifth tree rather than a separate",
+		"system, because that is exactly what they are: something you buy levels",
+		"of, with costs, prerequisites and height gates. Making them a tree means",
+		"they reuse the cost curve, the lock rules, the shop UI, the save format",
+		"and the pacing audit for free. The only extra is the 'helper' key, which",
+		"names the thing HelperRig puts on the mountain for you to look at.",
+		"",
+		"PACING: no single level may move a stat by more than 25% of its baseline",
+		"(UpgradeManager.PACING_MAX_SINGLE_GAIN). tools/validate.gd enforces this",
+		"on every upgrade at every level, so a careless edit here fails the tests",
+		"rather than quietly wrecking the curve."
+	],
+
+	"trees": [
+		{
+			"id": "strength",
+			"name": "Strength",
+			"blurb": "Raw force into the rock. Lets you move a heavier boulder up steeper ground.",
+			"growth": 1.15,
+			"colour": "#d4714a"
+		},
+		{
+			"id": "endurance",
+			"name": "Endurance",
+			"blurb": "How long you can keep pushing before your arms give out.",
+			"growth": 1.14,
+			"colour": "#6fae5f"
+		},
+		{
+			"id": "grip",
+			"name": "Grip",
+			"blurb": "Staying in contact. Fewer slips, and less lost ground when you do slip.",
+			"growth": 1.17,
+			"colour": "#4a8fd4"
+		},
+		{
+			"id": "gear",
+			"name": "Gear",
+			"blurb": "Boots, gloves and kit. Raises your top climbing speed and what the climb pays.",
+			"growth": 1.20,
+			"colour": "#c9a44a"
+		},
+		{
+			"id": "helpers",
+			"name": "Helpers",
+			"blurb": "You do not have to do this alone. Each helper is visible on the mountain and pushes with you. Offline earnings need your first Legend.",
+			"growth": 1.18,
+			"colour": "#9d6fc4"
+		}
+	],
+
+	"upgrades": [
+		{
+			"id": "str_shoulder",
+			"tree": "strength",
+			"name": "Shoulder Drive",
+			"desc": "Drive from the shoulder instead of the hands.",
+			"max_level": 12,
+			"base_cost": 12,
+			"effects": [{ "stat": "push_force_mult", "op": "add", "value": 0.05 }]
+		},
+		{
+			"id": "str_core",
+			"tree": "strength",
+			"name": "Braced Core",
+			"desc": "A tight core turns your whole body into one lever. Easier to steer.",
+			"max_level": 8,
+			"base_cost": 35,
+			"effects": [{ "stat": "steer_force_mult", "op": "add", "value": 0.12 }]
+		},
+		{
+			"id": "str_legs",
+			"tree": "strength",
+			"name": "Leg Drive",
+			"desc": "The push comes from the ground up.",
+			"max_level": 10,
+			"base_cost": 60,
+			"requires": { "upgrade": "str_shoulder", "level": 4 },
+			"effects": [{ "stat": "push_force_mult", "op": "add", "value": 0.08 }]
+		},
+		{
+			"id": "str_topspin",
+			"tree": "strength",
+			"name": "Topspin",
+			"desc": "Push high on the rock so it rolls instead of skidding.",
+			"max_level": 6,
+			"base_cost": 140,
+			"unlock": { "best_height": 25 },
+			"effects": [{ "stat": "push_height_bias", "op": "add", "value": 0.025 }]
+		},
+		{
+			"id": "str_back",
+			"tree": "strength",
+			"name": "Lower Back",
+			"desc": "The last link in the chain, and the one that usually goes first.",
+			"max_level": 10,
+			"base_cost": 240,
+			"requires": { "upgrade": "str_legs", "level": 3 },
+			"unlock": { "best_height": 40 },
+			"effects": [{ "stat": "push_force_mult", "op": "mult", "value": 1.04 }]
+		},
+		{
+			"id": "str_wrists",
+			"tree": "strength",
+			"name": "Iron Wrists",
+			"desc": "Steer the rock with your hands rather than your feet.",
+			"max_level": 8,
+			"base_cost": 320,
+			"requires": { "upgrade": "str_core", "level": 4 },
+			"effects": [{ "stat": "steer_force_mult", "op": "add", "value": 0.15 }]
+		},
+		{
+			"id": "str_grind",
+			"tree": "strength",
+			"name": "The Grind",
+			"desc": "You have done this so many times that your body no longer argues.",
+			"max_level": 10,
+			"base_cost": 900,
+			"unlock": { "best_height": 80 },
+			"effects": [{ "stat": "push_force_mult", "op": "add", "value": 0.1 }]
+		},
+		{
+			"id": "str_deadlift",
+			"tree": "strength",
+			"name": "Dead Lift",
+			"desc": "Set your feet, breathe out, and move something that does not want to move.",
+			"max_level": 8,
+			"base_cost": 4200,
+			"requires": { "upgrade": "str_grind", "level": 4 },
+			"unlock": { "best_height": 150 },
+			"effects": [{ "stat": "push_force_mult", "op": "add", "value": 0.15 }]
+		},
+		{
+			"id": "str_overdrive",
+			"tree": "strength",
+			"name": "Overdrive",
+			"desc": "Steering stops being a correction and becomes a weapon.",
+			"max_level": 6,
+			"base_cost": 9000,
+			"requires": { "upgrade": "str_wrists", "level": 5 },
+			"unlock": { "best_height": 250 },
+			"effects": [{ "stat": "steer_force_mult", "op": "mult", "value": 1.08 }]
+		},
+		{
+			"id": "str_titan",
+			"tree": "strength",
+			"name": "Titan's Shoulders",
+			"desc": "Mountains are, after all, only very large rocks.",
+			"max_level": 8,
+			"base_cost": 26000,
+			"requires": { "upgrade": "str_back", "level": 6 },
+			"unlock": { "best_height": 500 },
+			"effects": [{ "stat": "push_force_mult", "op": "mult", "value": 1.06 }]
+		},
+		{
+			"id": "str_myth",
+			"tree": "strength",
+			"name": "Mythic Frame",
+			"desc": "Somewhere below, the gods are starting to look worried.",
+			"max_level": 10,
+			"base_cost": 180000,
+			"requires": { "upgrade": "str_titan", "level": 4 },
+			"unlock": { "best_height": 1200 },
+			"effects": [
+				{ "stat": "push_force_mult", "op": "mult", "value": 1.05 },
+				{ "stat": "steer_force_mult", "op": "add", "value": 0.2 }
+			]
+		},
+
+		{
+			"id": "end_lungs",
+			"tree": "endurance",
+			"name": "Deep Lungs",
+			"desc": "Breathe into the push instead of holding your breath.",
+			"max_level": 12,
+			"base_cost": 15,
+			"effects": [{ "stat": "stamina_max", "op": "add", "value": 8.0 }]
+		},
+		{
+			"id": "end_pace",
+			"tree": "endurance",
+			"name": "Pacing",
+			"desc": "Spend less of yourself for the same metre of ground.",
+			"max_level": 10,
+			"base_cost": 45,
+			"effects": [{ "stat": "stamina_drain_mult", "op": "mult", "value": 0.97 }]
+		},
+		{
+			"id": "end_recover",
+			"tree": "endurance",
+			"name": "Fast Recovery",
+			"desc": "Catch your breath without letting go for as long.",
+			"max_level": 10,
+			"base_cost": 70,
+			"effects": [{ "stat": "stamina_regen_mult", "op": "add", "value": 0.12 }]
+		},
+		{
+			"id": "end_grit_teeth",
+			"tree": "endurance",
+			"name": "Grit Your Teeth",
+			"desc": "Get back on the rock sooner after your arms fail.",
+			"max_level": 6,
+			"base_cost": 160,
+			"unlock": { "best_height": 25 },
+			"effects": [{ "stat": "regain_grip_at", "op": "mult", "value": 0.93 }]
+		},
+		{
+			"id": "end_capacity",
+			"tree": "endurance",
+			"name": "Mountain Lungs",
+			"desc": "Thin air stops being an argument.",
+			"max_level": 8,
+			"base_cost": 400,
+			"requires": { "upgrade": "end_lungs", "level": 6 },
+			"unlock": { "best_height": 60 },
+			"effects": [{ "stat": "stamina_max", "op": "add", "value": 15.0 }]
+		},
+		{
+			"id": "end_efficiency",
+			"tree": "endurance",
+			"name": "Efficient Form",
+			"desc": "No wasted motion. Nothing shakes that does not have to.",
+			"max_level": 8,
+			"base_cost": 1100,
+			"requires": { "upgrade": "end_pace", "level": 5 },
+			"unlock": { "best_height": 100 },
+			"effects": [{ "stat": "stamina_drain_mult", "op": "mult", "value": 0.95 }]
+		},
+		{
+			"id": "end_second_wind",
+			"tree": "endurance",
+			"name": "Second Wind",
+			"desc": "A chance, once per run, that your arms simply refuse to quit.",
+			"max_level": 8,
+			"base_cost": 2600,
+			"unlock": { "best_height": 180 },
+			"effects": [{ "stat": "second_wind_chance", "op": "add", "value": 0.07 }]
+		},
+		{
+			"id": "end_marathon",
+			"tree": "endurance",
+			"name": "Marathon",
+			"desc": "The climb is no longer a series of efforts. It is just what you do.",
+			"max_level": 10,
+			"base_cost": 7000,
+			"requires": { "upgrade": "end_capacity", "level": 4 },
+			"unlock": { "best_height": 300 },
+			"effects": [{ "stat": "stamina_max", "op": "mult", "value": 1.05 }]
+		},
+		{
+			"id": "end_reserves",
+			"tree": "endurance",
+			"name": "Deep Reserves",
+			"desc": "There is always a little more, further down.",
+			"max_level": 8,
+			"base_cost": 22000,
+			"requires": { "upgrade": "end_recover", "level": 6 },
+			"unlock": { "best_height": 600 },
+			"effects": [{ "stat": "stamina_regen_mult", "op": "add", "value": 0.22 }]
+		},
+		{
+			"id": "end_tireless",
+			"tree": "endurance",
+			"name": "Tireless",
+			"desc": "You have forgotten what the bottom of the bar feels like.",
+			"max_level": 8,
+			"base_cost": 95000,
+			"requires": { "upgrade": "end_efficiency", "level": 5 },
+			"unlock": { "best_height": 1000 },
+			"effects": [{ "stat": "stamina_drain_mult", "op": "mult", "value": 0.94 }]
+		},
+		{
+			"id": "end_eternal",
+			"tree": "endurance",
+			"name": "Eternal",
+			"desc": "The punishment was meant to be endless. So were you.",
+			"max_level": 10,
+			"base_cost": 400000,
+			"requires": { "upgrade": "end_tireless", "level": 4 },
+			"unlock": { "best_height": 1800 },
+			"effects": [
+				{ "stat": "stamina_max", "op": "mult", "value": 1.06 },
+				{ "stat": "second_wind_chance", "op": "add", "value": 0.03 }
+			]
+		},
+
+		{
+			"id": "grip_chalk",
+			"tree": "grip",
+			"name": "Chalk",
+			"desc": "Dry hands slip less. The cheapest honest upgrade on the mountain.",
+			"max_level": 10,
+			"base_cost": 20,
+			"effects": [{ "stat": "slip_resistance", "op": "add", "value": 0.045 }]
+		},
+		{
+			"id": "grip_stance",
+			"tree": "grip",
+			"name": "Wide Stance",
+			"desc": "Lose less ground on the slips you cannot avoid.",
+			"max_level": 8,
+			"base_cost": 50,
+			"effects": [{ "stat": "rollback_limit", "op": "add", "value": 0.35 }]
+		},
+		{
+			"id": "grip_reach",
+			"tree": "grip",
+			"name": "Long Reach",
+			"desc": "Stay in contact a little further behind the rock.",
+			"max_level": 8,
+			"base_cost": 90,
+			"effects": [{ "stat": "reach", "op": "add", "value": 0.028 }]
+		},
+		{
+			"id": "grip_catch",
+			"tree": "grip",
+			"name": "Soft Catch",
+			"desc": "Absorb a slip instead of being thrown by it.",
+			"max_level": 8,
+			"base_cost": 180,
+			"unlock": { "best_height": 25 },
+			"effects": [{ "stat": "slip_severity_mult", "op": "mult", "value": 0.94 }]
+		},
+		{
+			"id": "grip_calluses",
+			"tree": "grip",
+			"name": "Calluses",
+			"desc": "Skin like old leather. The rock gives before you do.",
+			"max_level": 10,
+			"base_cost": 500,
+			"requires": { "upgrade": "grip_chalk", "level": 5 },
+			"unlock": { "best_height": 60 },
+			"effects": [{ "stat": "slip_resistance", "op": "add", "value": 0.035 }]
+		},
+		{
+			"id": "grip_anchor",
+			"tree": "grip",
+			"name": "Anchor Feet",
+			"desc": "Plant, and let the mountain try.",
+			"max_level": 8,
+			"base_cost": 1300,
+			"requires": { "upgrade": "grip_stance", "level": 4 },
+			"unlock": { "best_height": 120 },
+			"effects": [{ "stat": "rollback_limit", "op": "add", "value": 0.6 }]
+		},
+		{
+			"id": "grip_reflex",
+			"tree": "grip",
+			"name": "Catch Reflex",
+			"desc": "Your hands correct before your head notices anything went wrong.",
+			"max_level": 8,
+			"base_cost": 3400,
+			"unlock": { "best_height": 200 },
+			"effects": [{ "stat": "slip_severity_mult", "op": "mult", "value": 0.92 }]
+		},
+		{
+			"id": "grip_wingspan",
+			"tree": "grip",
+			"name": "Wingspan",
+			"desc": "Arms that seem to have grown for this one purpose.",
+			"max_level": 8,
+			"base_cost": 9000,
+			"requires": { "upgrade": "grip_reach", "level": 5 },
+			"unlock": { "best_height": 350 },
+			"effects": [{ "stat": "reach", "op": "add", "value": 0.04 }]
+		},
+		{
+			"id": "grip_vice",
+			"tree": "grip",
+			"name": "Vice Hold",
+			"desc": "The boulder is no longer something you push. It is something you carry.",
+			"max_level": 10,
+			"base_cost": 30000,
+			"requires": { "upgrade": "grip_calluses", "level": 6 },
+			"unlock": { "best_height": 700 },
+			"effects": [{ "stat": "slip_resistance", "op": "add", "value": 0.025 }]
+		},
+		{
+			"id": "grip_unshakable",
+			"tree": "grip",
+			"name": "Unshakable",
+			"desc": "Wind, ice and lightning are weather. You are not.",
+			"max_level": 8,
+			"base_cost": 120000,
+			"requires": { "upgrade": "grip_reflex", "level": 5 },
+			"unlock": { "best_height": 1100 },
+			"effects": [
+				{ "stat": "slip_severity_mult", "op": "mult", "value": 0.9 },
+				{ "stat": "rollback_limit", "op": "add", "value": 0.8 }
+			]
+		},
+		{
+			"id": "grip_inevitable",
+			"tree": "grip",
+			"name": "Inevitable",
+			"desc": "It has not rolled back in a long time. You have stopped expecting it to.",
+			"max_level": 10,
+			"base_cost": 600000,
+			"requires": { "upgrade": "grip_vice", "level": 5 },
+			"unlock": { "best_height": 2000 },
+			"effects": [
+				{ "stat": "slip_resistance", "op": "add", "value": 0.02 },
+				{ "stat": "reach", "op": "add", "value": 0.03 }
+			]
+		},
+
+		{
+			"id": "gear_boots",
+			"tree": "gear",
+			"name": "Climbing Boots",
+			"desc": "You cannot push a rock faster than you can walk behind it.",
+			"max_level": 8,
+			"base_cost": 40,
+			"effects": [{ "stat": "push_walk_speed", "op": "add", "value": 0.06 }]
+		},
+		{
+			"id": "gear_satchel",
+			"tree": "gear",
+			"name": "Grit Satchel",
+			"desc": "Carry more of what the mountain gives you back down with you.",
+			"max_level": 10,
+			"base_cost": 80,
+			"effects": [{ "stat": "grit_mult", "op": "add", "value": 0.08 }]
+		},
+		{
+			"id": "gear_gloves",
+			"tree": "gear",
+			"name": "Leather Gloves",
+			"desc": "Honest gloves. They change how your hands look on the rock.",
+			"max_level": 6,
+			"base_cost": 150,
+			"effects": [
+				{ "stat": "slip_resistance", "op": "add", "value": 0.03 },
+				{ "stat": "reach", "op": "add", "value": 0.015 }
+			]
+		},
+		{
+			"id": "gear_strides",
+			"tree": "gear",
+			"name": "Long Strides",
+			"desc": "Cover the ground between slips faster.",
+			"max_level": 8,
+			"base_cost": 300,
+			"unlock": { "best_height": 40 },
+			"effects": [{ "stat": "walk_speed", "op": "add", "value": 0.22 }]
+		},
+		{
+			"id": "gear_cleats",
+			"tree": "gear",
+			"name": "Steel Cleats",
+			"desc": "Bite into the slope. The climb stops having a speed limit you can feel.",
+			"max_level": 6,
+			"base_cost": 1000,
+			"requires": { "upgrade": "gear_boots", "level": 5 },
+			"unlock": { "best_height": 90 },
+			"effects": [{ "stat": "push_walk_speed", "op": "add", "value": 0.1 }]
+		},
+		{
+			"id": "gear_ledger",
+			"tree": "gear",
+			"name": "Surveyor's Ledger",
+			"desc": "Milestones are worth more when somebody is writing them down.",
+			"max_level": 8,
+			"base_cost": 2200,
+			"unlock": { "best_height": 140 },
+			"effects": [{ "stat": "milestone_grit_mult", "op": "add", "value": 0.15 }]
+		},
+		{
+			"id": "gear_harness",
+			"tree": "gear",
+			"name": "Shoulder Harness",
+			"desc": "Spread the load across gear instead of joints.",
+			"max_level": 8,
+			"base_cost": 6000,
+			"requires": { "upgrade": "gear_gloves", "level": 4 },
+			"unlock": { "best_height": 220 },
+			"effects": [
+				{ "stat": "stamina_drain_mult", "op": "mult", "value": 0.96 },
+				{ "stat": "push_force_mult", "op": "add", "value": 0.04 }
+			]
+		},
+		{
+			"id": "gear_pack",
+			"tree": "gear",
+			"name": "Expedition Pack",
+			"desc": "Everything you need for a very long day, carried well.",
+			"max_level": 8,
+			"base_cost": 18000,
+			"requires": { "upgrade": "gear_satchel", "level": 6 },
+			"unlock": { "best_height": 400 },
+			"effects": [{ "stat": "grit_mult", "op": "add", "value": 0.12 }]
+		},
+		{
+			"id": "gear_crampons",
+			"tree": "gear",
+			"name": "Glacier Crampons",
+			"desc": "Ice becomes ground again.",
+			"max_level": 6,
+			"base_cost": 55000,
+			"requires": { "upgrade": "gear_cleats", "level": 4 },
+			"unlock": { "best_height": 800 },
+			"effects": [{ "stat": "push_walk_speed", "op": "mult", "value": 1.05 }]
+		},
+		{
+			"id": "gear_exosuit",
+			"tree": "gear",
+			"name": "Exosuit Frame",
+			"desc": "The gear is doing a frightening amount of the work now.",
+			"max_level": 8,
+			"base_cost": 250000,
+			"requires": { "upgrade": "gear_harness", "level": 5 },
+			"unlock": { "best_height": 1400 },
+			"effects": [
+				{ "stat": "push_force_mult", "op": "mult", "value": 1.05 },
+				{ "stat": "walk_speed", "op": "add", "value": 0.3 }
+			]
+		},
+		{
+			"id": "gear_vacuum",
+			"tree": "gear",
+			"name": "Vacuum Rated",
+			"desc": "Sealed, pressurised, and absurd. You are going to need it.",
+			"max_level": 10,
+			"base_cost": 900000,
+			"requires": { "upgrade": "gear_exosuit", "level": 4 },
+			"unlock": { "best_height": 2500 },
+			"effects": [
+				{ "stat": "grit_mult", "op": "mult", "value": 1.07 },
+				{ "stat": "push_walk_speed", "op": "add", "value": 0.08 }
+			]
+		},
+
+		{
+			"id": "help_goat",
+			"tree": "helpers",
+			"name": "Mountain Goat",
+			"desc": "It is not clear why it helps. It butts the rock whenever you slow down.",
+			"helper": "goat",
+			"max_level": 10,
+			"base_cost": 120,
+			"unlock": { "best_height": 30 },
+			"effects": [
+				{ "stat": "helper_push_force", "op": "add", "value": 85.0 },
+				{ "stat": "idle_grit_rate", "op": "add", "value": 0.02 }
+			]
+		},
+		{
+			"id": "help_villagers",
+			"tree": "helpers",
+			"name": "Villagers",
+			"desc": "Word has got around. They bring bread and lean on the rock.",
+			"helper": "villagers",
+			"max_level": 12,
+			"base_cost": 900,
+			"unlock": { "best_height": 120 },
+			"effects": [
+				{ "stat": "helper_push_force", "op": "add", "value": 160.0 },
+				{ "stat": "idle_grit_rate", "op": "add", "value": 0.08 }
+			]
+		},
+		{
+			"id": "help_pulley",
+			"tree": "helpers",
+			"name": "Pulley System",
+			"desc": "Rope, winch and a great deal of shouting. The first thing that works while you rest.",
+			"helper": "pulley",
+			"max_level": 10,
+			"base_cost": 9000,
+			"requires": { "upgrade": "help_villagers", "level": 5 },
+			"unlock": { "best_height": 400 },
+			"effects": [
+				{ "stat": "helper_push_force", "op": "add", "value": 260.0 },
+				{ "stat": "idle_grit_rate", "op": "add", "value": 0.35 }
+			]
+		},
+		{
+			"id": "help_arm",
+			"tree": "helpers",
+			"name": "Mechanical Arm",
+			"desc": "A piston the size of a tree, bolted to the mountain. It never gets tired and never complains.",
+			"helper": "arm",
+			"max_level": 10,
+			"base_cost": 90000,
+			"requires": { "upgrade": "help_pulley", "level": 5 },
+			"unlock": { "best_height": 1000 },
+			"effects": [
+				{ "stat": "helper_push_force", "op": "add", "value": 420.0 },
+				{ "stat": "idle_grit_rate", "op": "add", "value": 1.2 }
+			]
+		},
+		{
+			"id": "help_rockets",
+			"tree": "helpers",
+			"name": "Rocket Thrusters",
+			"desc": "Strapped directly to the boulder. Nobody involved thinks this is sensible.",
+			"helper": "rockets",
+			"max_level": 8,
+			"base_cost": 1200000,
+			"requires": { "upgrade": "help_arm", "level": 5 },
+			"unlock": { "best_height": 2200 },
+			"effects": [
+				{ "stat": "helper_push_force", "op": "add", "value": 600.0 },
+				{ "stat": "idle_grit_rate", "op": "add", "value": 4.0 }
+			]
+		}
+	]
+}

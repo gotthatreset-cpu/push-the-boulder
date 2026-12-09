@@ -1,0 +1,11 @@
+# Godot's import cache. Regenerated on every machine; committing it causes
+# conflicts and bloats the repo. The .uid files next to each asset ARE
+# committed - they are how scenes reference resources.
+/.godot/
+
+# Build output.
+/build/
+
+# OS noise.
+.DS_Store
+Thumbs.db

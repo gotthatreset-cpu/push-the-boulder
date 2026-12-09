@@ -1,0 +1,123 @@
+{
+	"_comment": [
+		"Cosmetics, bought with Stardust. Pure data - Cosmetics reads this at",
+		"boot.",
+		"",
+		"NOTHING HERE TOUCHES A STAT. Not one of them makes the climb easier,",
+		"faster or more profitable, and tools/validate.gd fails the build if a",
+		"cosmetic ever grows a field that looks like one. Stardust is found in",
+		"hidden caches, so if cosmetics carried power the caches would become",
+		"mandatory - and hunting them is meant to be optional.",
+		"",
+		"slot    'gloves' changes the hands you spend the whole game looking at;",
+		"        'trail' changes the dust the boulder throws up.",
+		"cost    in Stardust. The free default in each slot costs 0 and is owned",
+		"        from the start.",
+		"",
+		"Gloves also feed ViewmodelArms.apply_gear(), which was left as a hook",
+		"in Stage 1 for exactly this."
+	],
+
+	"slots": [
+		{
+			"id": "gloves",
+			"name": "Gloves",
+			"blurb": "You will look at your own hands more than at anything else in this game."
+		},
+		{
+			"id": "trail",
+			"name": "Trail",
+			"blurb": "What the boulder leaves behind it."
+		}
+	],
+
+	"items": [
+		{
+			"id": "gloves_bare",
+			"slot": "gloves",
+			"name": "Bare Hands",
+			"desc": "How you started. Calluses included at no extra charge.",
+			"cost": 0,
+			"skin": "#c79070",
+			"glove": ""
+		},
+		{
+			"id": "gloves_leather",
+			"slot": "gloves",
+			"name": "Worn Leather",
+			"desc": "Honest gloves, gone soft and dark at the palms.",
+			"cost": 3,
+			"skin": "#c79070",
+			"glove": "#5a3c22"
+		},
+		{
+			"id": "gloves_wool",
+			"slot": "gloves",
+			"name": "Wool Mitts",
+			"desc": "Somebody in the Forest knitted these for you. Nobody knows who.",
+			"cost": 5,
+			"skin": "#c79070",
+			"glove": "#8d7a52"
+		},
+		{
+			"id": "gloves_climbing",
+			"slot": "gloves",
+			"name": "Climbing Gloves",
+			"desc": "Reinforced, tacky, and faintly smug about it.",
+			"cost": 9,
+			"skin": "#c79070",
+			"glove": "#2c3d4e"
+		},
+		{
+			"id": "gloves_gilded",
+			"slot": "gloves",
+			"name": "Gilded",
+			"desc": "Entirely impractical. That is the whole idea.",
+			"cost": 18,
+			"skin": "#d8a97e",
+			"glove": "#c9a227"
+		},
+		{
+			"id": "gloves_void",
+			"slot": "gloves",
+			"name": "Vacuum Weave",
+			"desc": "Rated for somewhere with no air and no sympathy.",
+			"cost": 28,
+			"skin": "#b9b4c4",
+			"glove": "#17192b"
+		},
+
+		{
+			"id": "trail_dust",
+			"slot": "trail",
+			"name": "Mountain Dust",
+			"desc": "Whatever the path is made of, kicked up behind you.",
+			"cost": 0,
+			"colour": "#9a8f7a"
+		},
+		{
+			"id": "trail_embers",
+			"slot": "trail",
+			"name": "Embers",
+			"desc": "The rock has been going long enough to get warm.",
+			"cost": 7,
+			"colour": "#d4642a"
+		},
+		{
+			"id": "trail_frost",
+			"slot": "trail",
+			"name": "Frost",
+			"desc": "A cold wake, which the Glacier finds presumptuous.",
+			"cost": 12,
+			"colour": "#9fd8e6"
+		},
+		{
+			"id": "trail_starlight",
+			"slot": "trail",
+			"name": "Starlight",
+			"desc": "You are carrying a piece of the sky up a hill.",
+			"cost": 22,
+			"colour": "#cbb6ff"
+		}
+	]
+}

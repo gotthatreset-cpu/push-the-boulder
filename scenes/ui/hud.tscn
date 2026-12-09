@@ -1,0 +1,203 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/hud.gd" id="1_hud"]
+[ext_resource type="Shader" path="res://resources/shaders/vignette.gdshader" id="2_vignette"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_vignette"]
+shader = ExtResource("2_vignette")
+shader_parameter/amount = 0.0
+shader_parameter/inner = 0.32
+shader_parameter/outer = 0.95
+shader_parameter/tint = Color(0, 0, 0, 1)
+shader_parameter/aspect_correction = 1.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_stamina_bg"]
+bg_color = Color(0.04, 0.04, 0.05, 0.4)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_stamina_fill"]
+bg_color = Color(0.78, 0.86, 0.62, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
+content_margin_left = 30.0
+content_margin_top = 20.0
+content_margin_right = 30.0
+content_margin_bottom = 20.0
+bg_color = Color(0.06, 0.06, 0.08, 0.76)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[node name="HUD" type="CanvasLayer"]
+script = ExtResource("1_hud")
+
+[node name="Vignette" type="ColorRect" parent="."]
+material = SubResource("ShaderMaterial_vignette")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="Flash" type="ColorRect" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(1, 1, 1, 0)
+
+[node name="Stats" type="VBoxContainer" parent="."]
+anchors_preset = 0
+offset_left = 26.0
+offset_top = 20.0
+offset_right = 326.0
+offset_bottom = 130.0
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="Grit" type="Label" parent="Stats"]
+text = "0 Grit"
+theme_override_font_sizes/font_size = 26
+theme_override_colors/font_color = Color(1, 0.93, 0.7, 1)
+theme_override_colors/font_outline_color = Color(0.04, 0.04, 0.03, 1)
+theme_override_constants/outline_size = 6
+
+[node name="Height" type="Label" parent="Stats"]
+text = "0.0 m"
+theme_override_font_sizes/font_size = 20
+theme_override_colors/font_color = Color(0.92, 0.94, 0.96, 1)
+theme_override_colors/font_outline_color = Color(0.04, 0.04, 0.03, 1)
+theme_override_constants/outline_size = 5
+
+[node name="Best" type="Label" parent="Stats"]
+text = "Best  0.0 m"
+theme_override_font_sizes/font_size = 15
+theme_override_colors/font_color = Color(0.68, 0.72, 0.75, 1)
+theme_override_colors/font_outline_color = Color(0.04, 0.04, 0.03, 1)
+theme_override_constants/outline_size = 4
+
+[node name="Zone" type="Label" parent="."]
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -200.0
+offset_top = 18.0
+offset_right = 200.0
+offset_bottom = 46.0
+grow_horizontal = 2
+mouse_filter = 2
+text = "Meadow"
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.86, 0.89, 0.92, 0.85)
+theme_override_colors/font_outline_color = Color(0.04, 0.04, 0.03, 1)
+theme_override_constants/outline_size = 5
+
+[node name="StaminaBar" type="ProgressBar" parent="."]
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -170.0
+offset_top = -56.0
+offset_right = 170.0
+offset_bottom = -42.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+max_value = 100.0
+value = 100.0
+show_percentage = false
+theme_override_styles/background = SubResource("StyleBoxFlat_stamina_bg")
+theme_override_styles/fill = SubResource("StyleBoxFlat_stamina_fill")
+
+[node name="Floaters" type="Control" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="RunEnd" type="PanelContainer" parent="."]
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -240.0
+offset_top = -64.0
+offset_right = 240.0
+offset_bottom = 64.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+
+[node name="Box" type="VBoxContainer" parent="RunEnd"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="RunEnd/Box"]
+layout_mode = 2
+text = "The boulder got away"
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 24
+theme_override_colors/font_color = Color(0.95, 0.95, 0.96, 1)
+
+[node name="Detail" type="Label" parent="RunEnd/Box"]
+layout_mode = 2
+text = "Reached 0.0 m   ·   +0 Grit"
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 17
+theme_override_colors/font_color = Color(1, 0.93, 0.7, 1)
+
+[node name="Hint" type="Label" parent="RunEnd/Box"]
+layout_mode = 2
+text = "R to go again       Tab to spend your Grit"
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.62, 0.65, 0.68, 1)
+
+[node name="Toasts" type="VBoxContainer" parent="."]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -460.0
+offset_top = 24.0
+offset_right = -24.0
+offset_bottom = 400.0
+grow_horizontal = 0
+alignment = 0
+theme_override_constants/separation = 8
+
+[node name="ShopHint" type="Label" parent="."]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -268.0
+offset_top = -48.0
+offset_right = -26.0
+offset_bottom = -24.0
+grow_horizontal = 0
+grow_vertical = 0
+text = "Tab  -  Upgrades"
+horizontal_alignment = 2
+theme_override_font_sizes/font_size = 15
+theme_override_colors/font_color = Color(0.956863, 0.886275, 0.670588, 1)

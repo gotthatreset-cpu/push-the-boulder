@@ -1,0 +1,438 @@
+{
+	"_comment": [
+		"Achievements. Pure data - Achievements reads this at boot.",
+		"",
+		"Each one is 'a number reached a threshold', which is enough for all of",
+		"them and means there is no per-achievement code anywhere:",
+		"",
+		"  stat   a name Achievements.read_stat() understands. That function is",
+		"         the ONLY place that knows how to look a statistic up, so a new",
+		"         achievement needs a JSON entry and nothing else. Anything",
+		"         GameState.bump()s is available by its counter name.",
+		"  at     the value the stat must reach.",
+		"  reward optional: {\"grit\": n} or {\"stardust\": n}.",
+		"  hidden true to show as '???' until earned. Use sparingly - a locked",
+		"         achievement you can read is a goal, one you cannot is noise.",
+		"",
+		"Stardust rewards here are deliberately small. Caches hidden along the",
+		"path are meant to be the main source; achievements are a garnish."
+	],
+
+	"categories": [
+		{ "id": "climb", "name": "The Climb" },
+		{ "id": "economy", "name": "Grit" },
+		{ "id": "endurance", "name": "Endurance" },
+		{ "id": "mountain", "name": "The Mountain" },
+		{ "id": "legend", "name": "Legend" },
+		{ "id": "collection", "name": "Collection" }
+	],
+
+	"achievements": [
+		{
+			"id": "first_metre",
+			"category": "climb",
+			"name": "A Start",
+			"desc": "Get the boulder one metre off the ground.",
+			"stat": "best_height",
+			"at": 1.0,
+			"reward": { "grit": 5 }
+		},
+		{
+			"id": "ten_metres",
+			"category": "climb",
+			"name": "Ten Metres",
+			"desc": "Which does not sound like much, and is.",
+			"stat": "best_height",
+			"at": 10.0,
+			"reward": { "grit": 25 }
+		},
+		{
+			"id": "into_the_trees",
+			"category": "climb",
+			"name": "Into the Trees",
+			"desc": "Reach the Forest at 50 m.",
+			"stat": "best_height",
+			"at": 50.0,
+			"reward": { "grit": 120 }
+		},
+		{
+			"id": "the_cliffs",
+			"category": "climb",
+			"name": "Exposure",
+			"desc": "Reach the Rocky Cliffs at 150 m.",
+			"stat": "best_height",
+			"at": 150.0,
+			"reward": { "grit": 600 }
+		},
+		{
+			"id": "snowline",
+			"category": "climb",
+			"name": "Thin Air",
+			"desc": "Reach the Snowline at 350 m.",
+			"stat": "best_height",
+			"at": 350.0,
+			"reward": { "stardust": 1 }
+		},
+		{
+			"id": "glacier",
+			"category": "climb",
+			"name": "Blue Ice",
+			"desc": "Reach the Glacier at 700 m.",
+			"stat": "best_height",
+			"at": 700.0,
+			"reward": { "stardust": 1 }
+		},
+		{
+			"id": "storm",
+			"category": "climb",
+			"name": "Weathered",
+			"desc": "Reach the Storm Peaks at 1200 m.",
+			"stat": "best_height",
+			"at": 1200.0,
+			"reward": { "stardust": 2 }
+		},
+		{
+			"id": "above_clouds",
+			"category": "climb",
+			"name": "Above the Weather",
+			"desc": "Reach 1900 m, where the clouds are below you.",
+			"stat": "best_height",
+			"at": 1900.0,
+			"reward": { "stardust": 2 }
+		},
+		{
+			"id": "space",
+			"category": "climb",
+			"name": "Out of the Atmosphere",
+			"desc": "Reach 2800 m. There is no air here and the rock does not care.",
+			"stat": "best_height",
+			"at": 2800.0,
+			"reward": { "stardust": 3 }
+		},
+		{
+			"id": "the_summit",
+			"category": "climb",
+			"name": "The Summit",
+			"desc": "4000 m. The top. You pushed a boulder to the top.",
+			"stat": "summits",
+			"at": 1.0,
+			"reward": { "stardust": 10 }
+		},
+		{
+			"id": "summit_again",
+			"category": "climb",
+			"name": "And Again",
+			"desc": "Reach the summit three times.",
+			"stat": "summits",
+			"at": 3.0,
+			"reward": { "stardust": 15 }
+		},
+
+		{
+			"id": "first_grit",
+			"category": "economy",
+			"name": "Paid in Grit",
+			"desc": "Earn your first 10 Grit.",
+			"stat": "lifetime_grit",
+			"at": 10.0
+		},
+		{
+			"id": "grit_1k",
+			"category": "economy",
+			"name": "Thousandaire",
+			"desc": "Earn 1,000 Grit in total.",
+			"stat": "lifetime_grit",
+			"at": 1000.0,
+			"reward": { "grit": 250 }
+		},
+		{
+			"id": "grit_1m",
+			"category": "economy",
+			"name": "Millions of Metres",
+			"desc": "Earn 1,000,000 Grit in total.",
+			"stat": "lifetime_grit",
+			"at": 1000000.0,
+			"reward": { "stardust": 3 }
+		},
+		{
+			"id": "grit_1b",
+			"category": "economy",
+			"name": "Absurd",
+			"desc": "Earn 1,000,000,000 Grit in total.",
+			"stat": "lifetime_grit",
+			"at": 1000000000.0,
+			"reward": { "stardust": 8 }
+		},
+		{
+			"id": "ten_upgrades",
+			"category": "economy",
+			"name": "Self Improvement",
+			"desc": "Buy ten upgrade levels.",
+			"stat": "upgrade_levels",
+			"at": 10.0,
+			"reward": { "grit": 150 }
+		},
+		{
+			"id": "hundred_upgrades",
+			"category": "economy",
+			"name": "Committed",
+			"desc": "Buy a hundred upgrade levels.",
+			"stat": "upgrade_levels",
+			"at": 100.0,
+			"reward": { "stardust": 2 }
+		},
+		{
+			"id": "all_helpers",
+			"category": "economy",
+			"name": "Not Alone",
+			"desc": "Own at least one level of all five helpers.",
+			"stat": "helper_types",
+			"at": 5.0,
+			"reward": { "stardust": 3 }
+		},
+
+		{
+			"id": "ten_runs",
+			"category": "endurance",
+			"name": "Again",
+			"desc": "Start ten runs.",
+			"stat": "total_runs",
+			"at": 10.0
+		},
+		{
+			"id": "hundred_runs",
+			"category": "endurance",
+			"name": "Habitual",
+			"desc": "Start a hundred runs.",
+			"stat": "total_runs",
+			"at": 100.0,
+			"reward": { "grit": 2000 }
+		},
+		{
+			"id": "thousand_runs",
+			"category": "endurance",
+			"name": "The Punishment",
+			"desc": "Start a thousand runs. It was always going to come to this.",
+			"stat": "total_runs",
+			"at": 1000.0,
+			"reward": { "stardust": 5 }
+		},
+		{
+			"id": "slips_50",
+			"category": "endurance",
+			"name": "Butterfingers",
+			"desc": "Lose your grip fifty times.",
+			"stat": "lifetime_slips",
+			"at": 50.0
+		},
+		{
+			"id": "slips_500",
+			"category": "endurance",
+			"name": "It Happens",
+			"desc": "Lose your grip five hundred times.",
+			"stat": "lifetime_slips",
+			"at": 500.0,
+			"reward": { "stardust": 2 }
+		},
+		{
+			"id": "second_wind",
+			"category": "endurance",
+			"name": "Second Wind",
+			"desc": "Have your arms refuse to quit when they should have.",
+			"stat": "second_winds",
+			"at": 1.0,
+			"reward": { "grit": 300 }
+		},
+		{
+			"id": "second_wind_25",
+			"category": "endurance",
+			"name": "Unquittable",
+			"desc": "Catch twenty-five collapses with Second Wind.",
+			"stat": "second_winds",
+			"at": 25.0,
+			"reward": { "stardust": 3 }
+		},
+		{
+			"id": "climbed_10k",
+			"category": "endurance",
+			"name": "Ten Kilometres",
+			"desc": "Push the boulder ten thousand metres in total, up and up again.",
+			"stat": "lifetime_climbed",
+			"at": 10000.0,
+			"reward": { "stardust": 2 }
+		},
+		{
+			"id": "played_an_hour",
+			"category": "endurance",
+			"name": "An Hour of This",
+			"desc": "Play for an hour.",
+			"stat": "total_play_time",
+			"at": 3600.0
+		},
+		{
+			"id": "played_ten_hours",
+			"category": "endurance",
+			"name": "Ten Hours of This",
+			"desc": "Play for ten hours. Thank you, genuinely.",
+			"stat": "total_play_time",
+			"at": 36000.0,
+			"reward": { "stardust": 5 }
+		},
+
+		{
+			"id": "all_zones",
+			"category": "mountain",
+			"name": "The Whole Mountain",
+			"desc": "Set foot in all eight zones.",
+			"stat": "zones_reached",
+			"at": 8.0,
+			"reward": { "stardust": 4 }
+		},
+		{
+			"id": "first_camp",
+			"category": "mountain",
+			"name": "Somewhere to Rest",
+			"desc": "Open your first camp above the bottom.",
+			"stat": "camps_unlocked",
+			"at": 2.0,
+			"reward": { "grit": 200 }
+		},
+		{
+			"id": "all_camps",
+			"category": "mountain",
+			"name": "Every Fire Lit",
+			"desc": "Open all eight camps.",
+			"stat": "camps_unlocked",
+			"at": 8.0,
+			"reward": { "stardust": 4 }
+		},
+		{
+			"id": "lightning",
+			"category": "mountain",
+			"name": "Too Close",
+			"desc": "Be near a lightning strike in the Storm Peaks.",
+			"stat": "lightning_survived",
+			"at": 1.0,
+			"reward": { "grit": 500 }
+		},
+		{
+			"id": "gusts_50",
+			"category": "mountain",
+			"name": "Crosswind",
+			"desc": "Be caught by fifty wind gusts.",
+			"stat": "wind_gusts",
+			"at": 50.0,
+			"reward": { "stardust": 1 }
+		},
+		{
+			"id": "rockslide",
+			"category": "mountain",
+			"name": "Rockslide",
+			"desc": "Set off a whole slope of loose rock at once.",
+			"stat": "rockslides",
+			"at": 1.0,
+			"reward": { "stardust": 2 },
+			"hidden": true
+		},
+		{
+			"id": "events_10",
+			"category": "mountain",
+			"name": "The Mountain Notices",
+			"desc": "See ten of the mountain's moods.",
+			"stat": "events_seen",
+			"at": 10.0,
+			"reward": { "stardust": 2 }
+		},
+
+		{
+			"id": "first_legend",
+			"category": "legend",
+			"name": "Legend",
+			"desc": "Give up the climb and keep the reputation.",
+			"stat": "legend_count",
+			"at": 1.0,
+			"reward": { "stardust": 3 }
+		},
+		{
+			"id": "legend_5",
+			"category": "legend",
+			"name": "Five Times Over",
+			"desc": "Become a Legend five times.",
+			"stat": "legend_count",
+			"at": 5.0,
+			"reward": { "stardust": 6 }
+		},
+		{
+			"id": "legend_points_25",
+			"category": "legend",
+			"name": "Reputation",
+			"desc": "Accumulate twenty-five Legend points.",
+			"stat": "legend_points",
+			"at": 25.0,
+			"reward": { "stardust": 8 }
+		},
+
+		{
+			"id": "first_cache",
+			"category": "collection",
+			"name": "Something Glinting",
+			"desc": "Find a cache hidden along the path.",
+			"stat": "caches_found",
+			"at": 1.0
+		},
+		{
+			"id": "caches_25",
+			"category": "collection",
+			"name": "Magpie",
+			"desc": "Find twenty-five caches.",
+			"stat": "caches_found",
+			"at": 25.0,
+			"reward": { "stardust": 3 }
+		},
+		{
+			"id": "two_boulders",
+			"category": "collection",
+			"name": "A Choice",
+			"desc": "Unlock a second boulder.",
+			"stat": "boulders_unlocked",
+			"at": 2.0,
+			"reward": { "grit": 400 }
+		},
+		{
+			"id": "all_boulders",
+			"category": "collection",
+			"name": "The Whole Quarry",
+			"desc": "Unlock all five boulders.",
+			"stat": "boulders_unlocked",
+			"at": 5.0,
+			"reward": { "stardust": 6 }
+		},
+		{
+			"id": "first_cosmetic",
+			"category": "collection",
+			"name": "Looking the Part",
+			"desc": "Spend Stardust on something purely for the look of it.",
+			"stat": "cosmetics_owned",
+			"at": 1.0
+		},
+		{
+			"id": "all_cosmetics",
+			"category": "collection",
+			"name": "Immaculate",
+			"desc": "Own every cosmetic.",
+			"stat": "cosmetics_owned",
+			"at": 10.0,
+			"reward": { "stardust": 10 },
+			"hidden": true
+		},
+		{
+			"id": "completionist",
+			"category": "collection",
+			"name": "Everything Else",
+			"desc": "Earn forty other achievements.",
+			"stat": "achievements_earned",
+			"at": 40.0,
+			"hidden": true
+		}
+	]
+}

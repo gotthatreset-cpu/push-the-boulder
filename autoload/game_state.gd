@@ -1,0 +1,505 @@
+extends Node
+## GameState - single source of truth for run and meta progression.
+## Autoloaded as "GameState", before UpgradeManager.
+##
+## The `--- Stat block ---` section below is special: those vars are the
+## complete set of numbers upgrades are allowed to move, and the values written
+## here are the baseline - what the climb feels like with nothing bought.
+## UpgradeManager reads these at boot to capture that baseline and then
+## overwrites them on every recompute, so:
+##
+##   * nothing else in the codebase may assign to a stat var, and
+##   * every name here must appear in UpgradeManager.STAT_NAMES.
+##
+## tools/validate.gd checks both halves of that contract.
+
+const SAVE_VERSION := 2
+
+# --- Meta progression (persists across runs) ---
+var grit: float = 0.0
+var best_height: float = 0.0
+var total_runs: int = 0
+var total_play_time: float = 0.0
+
+# --- Lifetime counters (the stats screen reads these) ---
+var lifetime_grit: float = 0.0
+var lifetime_slips: int = 0
+var lifetime_climbed: float = 0.0
+
+## Stardust: the rare currency, found in caches hidden along the path and
+## awarded by a handful of achievements. The only thing it buys is cosmetics,
+## which is the point - it must never be on the critical path.
+var stardust: int = 0
+var lifetime_stardust: int = 0
+
+## OPEN-ENDED COUNTERS.
+##
+## Achievements are defined in data/achievements.json and reference statistics
+## by name. Rather than add a var here for every one, anything that is only
+## ever "a number that goes up" lives in this dictionary - so a new achievement
+## about, say, wind gusts needs one bump() call and a JSON entry, not a change
+## to the save format.
+##
+## Keys in use: caches_found, second_winds, lightning_survived, rocks_released,
+## wind_gusts, mud_crossed, ice_crossed, events_seen, summits.
+var counters: Dictionary = {}
+
+## Segments whose cache has already been taken, so a cache cannot be collected
+## twice. Terrain streams chunks in and out constantly and placement is
+## deterministic, so without this every cache would be farmable by walking
+## away and coming back.
+##
+## Reset by prestige: a new ascent should have caches to find again.
+var collected_caches: Dictionary = {}
+
+## True once the summit has been reached on this ascent.
+var summit_reached: bool = false
+
+# --- Prestige ("Legend"). Owned by autoload/prestige.gd. ---
+## Total Legend points earned, ever. Never reset.
+var legend_points: int = 0
+## How many times you have become a Legend. Gates offline earnings.
+var legend_count: int = 0
+
+# --- Checkpoint camps. Owned by autoload/camp_manager.gd. ---
+## How many camps are unlocked, including the one at the bottom (always 1+).
+var camps_unlocked: int = 1
+## Which camp the next run starts from.
+var camp_selected: int = 0
+
+# --- Boulder. Owned by autoload/boulder_catalog.gd. ---
+var boulder_id: String = "granite"
+## Boulder ids unlocked so far. Survives prestige - losing the Gold boulder
+## for becoming a Legend would be a punishment, not a reward.
+var boulders_unlocked: Array[String] = ["granite"]
+
+# --- Current run ---
+var run_active: bool = false
+## Height climbed SINCE THIS RUN BEGAN. This is what the economy pays for and
+## what the rollback rule measures.
+var current_height: float = 0.0
+var run_peak_height: float = 0.0
+var run_time: float = 0.0
+
+## Height of the mountain where this run started, set by RunController from
+## the path's own geometry.
+##
+## This exists because run height and altitude are not the same thing, and
+## zones care about the second one. Today every run starts at the bottom so
+## they differ by a couple of metres - but Stage 4's checkpoint camps start you
+## part-way up, and without this the view would snap back to the Meadow every
+## time you resumed from the Glacier.
+var run_start_altitude: float = 0.0
+
+# --- Stat block: baseline values, owned by UpgradeManager at runtime ---
+var push_force_mult: float = 1.0
+var steer_force_mult: float = 1.0
+var push_height_bias: float = 0.22
+var stamina_max: float = 100.0
+var stamina_drain_mult: float = 1.0
+var stamina_regen_mult: float = 1.0
+var regain_grip_at: float = 0.25
+var second_wind_chance: float = 0.0
+var slip_resistance: float = 0.0
+var slip_severity_mult: float = 1.0
+var rollback_limit: float = 4.5
+var reach: float = 1.15
+var push_walk_speed: float = 1.5
+var walk_speed: float = 4.0
+var grit_mult: float = 1.0
+var milestone_grit_mult: float = 1.0
+var helper_push_force: float = 0.0
+var idle_grit_rate: float = 0.0
+
+## --- Modifiers that are NOT upgrade stats ---
+##
+## UpgradeManager.recompute() rebuilds the whole stat block above from level 0
+## every time, so anything that is not an upgrade must live outside it or be
+## wiped on the next purchase. These four are set by Prestige and
+## BoulderCatalog and are combined with the stats above at the point of use -
+## see total_grit_mult(), total_push_mult() and total_slip_severity().
+var legend_grit_mult: float = 1.0
+var legend_push_mult: float = 1.0
+var boulder_grit_mult: float = 1.0
+var boulder_slip_mult: float = 1.0
+## Written by scripts/world/random_events.gd while an event is running.
+## Additive newtons, and a multiplier on how often your grip fails.
+var event_push_bonus: float = 0.0
+var event_slip_scale: float = 1.0
+
+## Grit is mildly super-linear in height: climbing twice as far is worth more
+## than twice the Grit, but not explosively so. The exponent stays low so the
+## long-run curve cannot run away from the upgrade costs.
+const GRIT_HEIGHT_EXPONENT := 1.15
+const GRIT_PER_METRE := 1.0
+
+## Milestones pay out mid-run, which is what makes a long climb feel like
+## progress rather than a gamble you only cash at the end. The payout is a
+## fraction of what the height itself is worth, so it scales with the curve
+## instead of needing its own table.
+const MILESTONE_GRIT_SHARE := 0.35
+
+## Reaching the top is the whole point of the game, so it pays like it. Half
+## again of what the altitude itself is worth, once per ascent.
+const SUMMIT_GRIT_SHARE := 0.5
+
+## Altitude milestones that trigger feedback and a payout.
+##
+## The first one is at 2 m for a measured reason: an un-upgraded player gets
+## 15.4 seconds of stamina, which buys about 3.3 m of height. A ladder starting
+## at 10 m would mean a new player never saw a milestone at all - the hook
+## would not fire until several upgrades deep. The upper entries line up with
+## the zone boundaries.
+##
+## These pay ONCE EVER, not once per run. From Stage 4 a run can begin at a
+## checkpoint camp, so a per-run ladder would hand out the first eight payouts
+## again every time you resumed from the Glacier.
+const MILESTONES: Array[float] = [
+	2.0, 5.0, 10.0, 25.0, 50.0, 100.0, 150.0, 200.0, 350.0, 400.0,
+	700.0, 800.0, 1200.0, 1900.0, 2800.0, 4000.0,
+]
+## How many milestones have ever been claimed. Meta progression, saved, and
+## reset by prestige.
+var milestones_claimed: int = 0
+
+## Rolling window of (peak_height, duration) for the last few runs, used to
+## estimate Grit per second for the shop's "time to afford" line and the
+## Stage 6 debug overlay. Deliberately short: a player who just bought a big
+## upgrade wants the estimate to react.
+const INCOME_WINDOW := 5
+var _recent_runs: Array[Vector2] = []
+
+## True while a full-screen UI (the shop, later the pause and settings menus)
+## owns the mouse. The player script checks this so mouse-look does not fight
+## with clicking a Buy button.
+var ui_blocking: bool = false
+
+
+func _process(delta: float) -> void:
+	total_play_time += delta
+	if run_active:
+		run_time += delta
+
+
+# ------------------------------------------------------------ run lifecycle
+
+func start_run() -> void:
+	run_active = true
+	current_height = 0.0
+	run_peak_height = 0.0
+	run_time = 0.0
+	total_runs += 1
+	EventBus.run_started.emit()
+
+
+## `world_position` is where the final payout should appear to come from -
+## the boulder passes its own position, so the "+Grit" floats up off the rock
+## that just got away.
+func end_run(world_position: Vector2 = Vector2.ZERO) -> void:
+	if not run_active:
+		return
+	run_active = false
+
+	# PAID FOR GROUND COVERED, VALUED AT THE ALTITUDE YOU COVERED IT AT.
+	#
+	# The obvious rule - pay for height climbed this run - breaks the moment
+	# checkpoint camps exist: resuming at 800 m and climbing 10 m would pay
+	# exactly what climbing the first 10 m off the ground pays, so no camp
+	# would ever be worth using.
+	#
+	# Taking the difference of the Grit curve between where you started and
+	# the highest you got fixes that. Because the curve is super-linear, the
+	# same 10 m is worth far more at 800 m than at 0 m. And starting a run and
+	# immediately ending it pays nothing, so there is no camp-farming exploit.
+	var earned := maxf(
+		0.0, grit_for_height(peak_altitude()) - grit_for_height(run_start_altitude)
+	)
+	_award(earned, world_position)
+
+	_recent_runs.append(Vector2(run_peak_height, maxf(run_time, 0.1)))
+	while _recent_runs.size() > INCOME_WINDOW:
+		_recent_runs.pop_front()
+
+	EventBus.run_ended.emit(run_peak_height, earned)
+
+
+## Called by the boulder every physics frame with its height above the run's
+## starting altitude and its world position (so payouts can float up from the
+## rock itself). Cheap enough to call at 60 Hz.
+func report_height(height: float, world_position: Vector2 = Vector2.ZERO) -> void:
+	if height > current_height:
+		lifetime_climbed += height - current_height
+	current_height = height
+
+	if height > run_peak_height:
+		run_peak_height = height
+		# best_height is the highest ALTITUDE ever reached, not the longest
+		# single climb - it is what unlocks upgrades, camps and boulders.
+		var here := peak_altitude()
+		if here > best_height:
+			best_height = here
+			while milestones_claimed < MILESTONES.size() \
+					and here >= MILESTONES[milestones_claimed]:
+				var milestone: float = MILESTONES[milestones_claimed]
+				milestones_claimed += 1
+				_award(milestone_payout(milestone), world_position)
+				EventBus.milestone_reached.emit(milestone)
+
+			# The top of the mountain. Checked here rather than in a zone
+			# because the summit is above the last zone's start, not at it.
+			if not summit_reached and here >= ZoneManager.summit_height:
+				summit_reached = true
+				bump("summits")
+				_award(grit_for_height(here) * SUMMIT_GRIT_SHARE, world_position)
+				EventBus.summit_reached.emit(here)
+				EventBus.screen_flash_requested.emit(
+					Color(1.0, 1.0, 1.0, 0.75), 1.4
+				)
+
+	EventBus.height_changed.emit(height)
+
+
+# -------------------------------------------------------------------- economy
+
+## Absolute height on the mountain. Zones, zone visuals and zone hazards all
+## key off this rather than off current_height.
+func altitude() -> float:
+	return run_start_altitude + current_height
+
+
+## The peak altitude reached this run.
+func peak_altitude() -> float:
+	return run_start_altitude + run_peak_height
+
+
+## --- Combined multipliers ---
+##
+## Each of these folds an upgrade stat together with the non-upgrade modifiers
+## that affect the same thing. Everything in the codebase reads these rather
+## than the raw fields, so a Legend bonus or a Gold boulder can never be
+## accidentally left out of one call site and included in another.
+
+func total_grit_mult() -> float:
+	return grit_mult * legend_grit_mult * boulder_grit_mult
+
+
+func total_push_mult() -> float:
+	return push_force_mult * legend_push_mult
+
+
+func total_slip_severity() -> float:
+	return slip_severity_mult * boulder_slip_mult
+
+
+## Grit per second from helpers while you are away. Zero until your first
+## Legend - the brief asks for full idle only after the first prestige, and
+## this is where that is enforced.
+func effective_idle_rate() -> float:
+	if legend_count <= 0:
+		return 0.0
+	return idle_grit_rate
+
+
+func grit_for_height(height: float) -> float:
+	if height <= 0.0:
+		return 0.0
+	return floorf(pow(height, GRIT_HEIGHT_EXPONENT) * GRIT_PER_METRE * total_grit_mult())
+
+
+## What clearing `milestone` hands over. Always at least 1 Grit: at 2 m the
+## share works out to 0.7, and a milestone that pays nothing is worse than no
+## milestone at all. Both the payout and the end-of-run deduction go through
+## here so the two can never disagree.
+func milestone_payout(milestone: float) -> float:
+	return maxf(1.0, floorf(
+		grit_for_height(milestone) * MILESTONE_GRIT_SHARE * milestone_grit_mult
+	))
+
+
+func _award(amount: float, world_position: Vector2) -> void:
+	var rounded := floorf(amount)
+	if rounded <= 0.0:
+		return
+	grit += rounded
+	lifetime_grit += rounded
+	EventBus.grit_awarded.emit(rounded, world_position)
+
+
+func spend_grit(amount: float) -> bool:
+	if grit >= amount:
+		grit -= amount
+		return true
+	return false
+
+
+## Estimated Grit per second of play, averaged over the recent runs. Returns
+## 0.0 until at least one run has finished.
+func grit_per_second() -> float:
+	if _recent_runs.is_empty():
+		return 0.0
+	var total_grit := 0.0
+	var total_time := 0.0
+	for entry: Vector2 in _recent_runs:
+		total_grit += grit_for_height(entry.x)
+		total_time += entry.y
+	if total_time <= 0.0:
+		return 0.0
+	return total_grit / total_time
+
+
+## Seconds of play before `amount` Grit is affordable, or -1.0 when there is
+## no income estimate yet. Used by the shop and the Stage 6 overlay.
+func seconds_to_afford(amount: float) -> float:
+	var missing := amount - grit
+	if missing <= 0.0:
+		return 0.0
+	var rate := grit_per_second()
+	if rate <= 0.0:
+		return -1.0
+	return missing / rate
+
+
+func note_slip() -> void:
+	lifetime_slips += 1
+
+
+# ------------------------------------------------------------------ counters
+
+## Add to an open-ended counter. Creating it if it does not exist is
+## deliberate: a counter is just a number that goes up, and requiring it to be
+## declared somewhere first would be bookkeeping for its own sake.
+func bump(counter: String, amount: float = 1.0) -> void:
+	counters[counter] = counter_of(counter) + amount
+
+
+func counter_of(counter: String) -> float:
+	return float(counters.get(counter, 0.0))
+
+
+# ----------------------------------------------------------------- stardust
+
+func award_stardust(amount: int, world_position: Vector2 = Vector2.ZERO) -> void:
+	if amount <= 0:
+		return
+	stardust += amount
+	lifetime_stardust += amount
+	EventBus.stardust_awarded.emit(amount, world_position)
+
+
+func spend_stardust(amount: int) -> bool:
+	if stardust >= amount:
+		stardust -= amount
+		return true
+	return false
+
+
+# ----------------------------------------------------------------- save / load
+
+func to_dict() -> Dictionary:
+	return {
+		"grit": grit,
+		"best_height": best_height,
+		"total_runs": total_runs,
+		"total_play_time": total_play_time,
+		"lifetime_grit": lifetime_grit,
+		"lifetime_slips": lifetime_slips,
+		"lifetime_climbed": lifetime_climbed,
+		"milestones_claimed": milestones_claimed,
+		"legend_points": legend_points,
+		"legend_count": legend_count,
+		"camps_unlocked": camps_unlocked,
+		"camp_selected": camp_selected,
+		"boulder_id": boulder_id,
+		"boulders_unlocked": boulders_unlocked,
+		"stardust": stardust,
+		"lifetime_stardust": lifetime_stardust,
+		"counters": counters,
+		# Dictionary keys survive a JSON round trip as strings, so the cache
+		# list is written as a plain array of ints and rebuilt on load.
+		"collected_caches": collected_caches.keys(),
+		"summit_reached": summit_reached,
+	}
+
+
+func from_dict(data: Dictionary) -> void:
+	grit = maxf(0.0, float(data.get("grit", 0.0)))
+	best_height = maxf(0.0, float(data.get("best_height", 0.0)))
+	total_runs = maxi(0, int(data.get("total_runs", 0)))
+	total_play_time = maxf(0.0, float(data.get("total_play_time", 0.0)))
+	lifetime_grit = maxf(0.0, float(data.get("lifetime_grit", 0.0)))
+	lifetime_slips = maxi(0, int(data.get("lifetime_slips", 0)))
+	lifetime_climbed = maxf(0.0, float(data.get("lifetime_climbed", 0.0)))
+	milestones_claimed = clampi(
+		int(data.get("milestones_claimed", 0)), 0, MILESTONES.size()
+	)
+	legend_points = maxi(0, int(data.get("legend_points", 0)))
+	legend_count = maxi(0, int(data.get("legend_count", 0)))
+	camps_unlocked = maxi(1, int(data.get("camps_unlocked", 1)))
+	camp_selected = maxi(0, int(data.get("camp_selected", 0)))
+	boulder_id = String(data.get("boulder_id", "granite"))
+
+	boulders_unlocked.clear()
+	var saved_boulders: Variant = data.get("boulders_unlocked", [])
+	if typeof(saved_boulders) == TYPE_ARRAY:
+		for entry: Variant in (saved_boulders as Array):
+			boulders_unlocked.append(String(entry))
+	if boulders_unlocked.is_empty():
+		boulders_unlocked.append("granite")
+
+	stardust = maxi(0, int(data.get("stardust", 0)))
+	lifetime_stardust = maxi(0, int(data.get("lifetime_stardust", 0)))
+	summit_reached = bool(data.get("summit_reached", false))
+
+	counters.clear()
+	var saved_counters: Variant = data.get("counters", {})
+	if typeof(saved_counters) == TYPE_DICTIONARY:
+		for key: Variant in (saved_counters as Dictionary):
+			counters[String(key)] = float((saved_counters as Dictionary)[key])
+
+	collected_caches.clear()
+	var saved_caches: Variant = data.get("collected_caches", [])
+	if typeof(saved_caches) == TYPE_ARRAY:
+		for entry: Variant in (saved_caches as Array):
+			collected_caches[int(entry)] = true
+
+
+## Everything a prestige resets: the climb itself, but not who you have become.
+## Called by Prestige.become_legend() and by reset_meta().
+func reset_climb() -> void:
+	grit = 0.0
+	best_height = 0.0
+	milestones_claimed = 0
+	camps_unlocked = 1
+	camp_selected = 0
+	_recent_runs.clear()
+	run_active = false
+	current_height = 0.0
+	run_peak_height = 0.0
+	run_time = 0.0
+	run_start_altitude = 0.0
+	summit_reached = false
+	# A fresh ascent gets fresh caches to find. Keeping them collected would
+	# mean a Legend never saw another one.
+	collected_caches.clear()
+
+
+## Wipe everything, including Legend. For "New Game" and for tests - prestige
+## uses reset_climb() instead.
+func reset_meta() -> void:
+	reset_climb()
+	total_runs = 0
+	total_play_time = 0.0
+	lifetime_grit = 0.0
+	lifetime_slips = 0
+	lifetime_climbed = 0.0
+	stardust = 0
+	lifetime_stardust = 0
+	counters.clear()
+	legend_points = 0
+	legend_count = 0
+	legend_grit_mult = 1.0
+	legend_push_mult = 1.0
+	boulder_id = "granite"
+	boulders_unlocked = ["granite"]
+	boulder_grit_mult = 1.0
+	boulder_slip_mult = 1.0

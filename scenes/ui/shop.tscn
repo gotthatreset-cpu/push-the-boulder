@@ -1,0 +1,97 @@
+[gd_scene load_steps=3 format=3 uid="uid://cshop0pushboulder"]
+
+[ext_resource type="Script" path="res://scripts/ui/shop.gd" id="1_shop"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
+content_margin_left = 26.0
+content_margin_top = 20.0
+content_margin_right = 26.0
+content_margin_bottom = 18.0
+bg_color = Color(0.0627451, 0.0627451, 0.0784314, 0.972549)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.407843, 0.388235, 0.352941, 0.47451)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[node name="Shop" type="CanvasLayer"]
+process_mode = 3
+layer = 5
+script = ExtResource("1_shop")
+
+[node name="Dim" type="ColorRect" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.0235294, 0.0235294, 0.0313726, 0.666667)
+
+[node name="Panel" type="PanelContainer" parent="."]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -570.0
+offset_top = -358.0
+offset_right = 570.0
+offset_bottom = 358.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+
+[node name="Layout" type="VBoxContainer" parent="Panel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Header" type="HBoxContainer" parent="Panel/Layout"]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="Panel/Layout/Header"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.941176, 0.909804, 0.839216, 1)
+theme_override_font_sizes/font_size = 30
+text = "Upgrades"
+
+[node name="Grit" type="Label" parent="Panel/Layout/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.976471, 0.858824, 0.541176, 1)
+theme_override_font_sizes/font_size = 26
+text = "0 Grit"
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="Tabs" type="HBoxContainer" parent="Panel/Layout"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Blurb" type="Label" parent="Panel/Layout"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.666667, 0.647059, 0.615686, 1)
+theme_override_font_sizes/font_size = 15
+text = " "
+autowrap_mode = 3
+
+[node name="Scroll" type="ScrollContainer" parent="Panel/Layout"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Rows" type="VBoxContainer" parent="Panel/Layout/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 7
+
+[node name="Footer" type="Label" parent="Panel/Layout"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.498039, 0.486275, 0.466667, 1)
+theme_override_font_sizes/font_size = 13
+text = " "
+horizontal_alignment = 1
