@@ -1,12 +1,10 @@
 name: iOS IPA
 
-# An iOS build needs macOS and Xcode, which this project is not developed on.
-# GitHub's macOS runners have both, so the build happens here instead.
+# An iOS build needs macOS and Xcode. GitHub's macOS runners have both.
 #
-# The IPA produced is UNSIGNED unless you add the secrets below. An unsigned
-# IPA cannot be installed by tapping it - it has to be signed, either by
-# Xcode, or by a sideloading tool such as Sideloadly or AltStore using your
-# own Apple ID. See docs/IOS.md.
+# The IPA produced is UNSIGNED. It cannot be installed by tapping it; it has
+# to be signed by Xcode, or by a sideloading tool such as Sideloadly or
+# AltStore using your own Apple ID. See docs/IOS.md.
 
 on:
   workflow_dispatch:
@@ -15,24 +13,24 @@ on:
     paths-ignore: ['docs/**', '**/*.md']
 
 env:
-  GODOT_VERSION: 4.7.2
   GODOT_RELEASE: 4.7.2-stable
   GODOT_DIR: 4.7.2.stable
 
 jobs:
   build:
     name: Build unsigned IPA
+    # NOT macos-14: that image is retired, and a workflow asking for a
+    # retired label is cancelled silently with no logs and no error.
     runs-on: macos-latest
     timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Show the toolchain we actually got
+      - name: Show the toolchain
         run: |
           sw_vers
           xcodebuild -version
-          echo "Xcode path: $(xcode-select -p)"
 
       - name: Cache Godot and export templates
         id: cache-godot
@@ -49,28 +47,18 @@ jobs:
           set -euo pipefail
           mkdir -p ~/godot
           BASE="https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}"
-
-          curl -fL --retry 3 -o /tmp/godot.zip \
-            "${BASE}/Godot_v${GODOT_RELEASE}_macos.universal.zip"
+          curl -fL --retry 3 -o /tmp/godot.zip "${BASE}/Godot_v${GODOT_RELEASE}_macos.universal.zip"
           unzip -q /tmp/godot.zip -d ~/godot
-
-          # The export templates must land in the exact versioned directory
-          # Godot looks in, or the export fails with "no export template
-          # found" - which reads like a project problem and is not one.
-          curl -fL --retry 3 -o /tmp/templates.tpz \
-            "${BASE}/Godot_v${GODOT_RELEASE}_export_templates.tpz"
+          curl -fL --retry 3 -o /tmp/templates.tpz "${BASE}/Godot_v${GODOT_RELEASE}_export_templates.tpz"
           mkdir -p "$HOME/Library/Application Support/Godot/export_templates"
           unzip -q /tmp/templates.tpz -d /tmp/templates
-          mv /tmp/templates/templates \
-            "$HOME/Library/Application Support/Godot/export_templates/${GODOT_DIR}"
+          mv /tmp/templates/templates "$HOME/Library/Application Support/Godot/export_templates/${GODOT_DIR}"
 
       - name: Point at the Godot binary
         run: |
           set -euo pipefail
           GODOT_BIN="$HOME/godot/Godot.app/Contents/MacOS/Godot"
           chmod +x "$GODOT_BIN"
-          # Gatekeeper will refuse a quarantined binary; curl does not set the
-          # flag, but clearing it costs nothing and fails harmlessly.
           xattr -dr com.apple.quarantine "$HOME/godot/Godot.app" || true
           echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
           "$GODOT_BIN" --version
@@ -85,51 +73,43 @@ jobs:
             sed -i '' "s/XXXXXXXXXX/${TEAM_ID}/" export_presets.cfg
             echo "Team ID substituted."
           else
-            echo "No APPLE_TEAM_ID secret: building unsigned with the placeholder."
+            echo "No APPLE_TEAM_ID secret: building unsigned."
           fi
           if [ -n "${BUNDLE_ID:-}" ]; then
             sed -i '' "s|com.example.pushtheboulder|${BUNDLE_ID}|" export_presets.cfg
-            echo "Bundle identifier substituted."
           fi
 
       - name: Import the project
-        run: |
-          set -euo pipefail
-          # Importing is a separate pass on purpose. Doing it inside the
-          # export hides import errors behind an export failure, and the
-          # first import of a fresh checkout has no cache to lean on.
-          "$GODOT_BIN" --headless --path . --import 2>&1 | tail -20
+        run: "$GODOT_BIN" --headless --path . --import 2>&1 | tail -15
 
       - name: Run the test suites
         run: |
           set -euo pipefail
-          # If the game is broken there is no point producing an IPA of it.
-          # stderr is captured separately because a GDScript parse error can
-          # present as a suite that silently skips its checks.
-          "$GODOT_BIN" --headless --path . res://scenes/test/validate.tscn \
-            >/tmp/validate.log 2>/tmp/validate.err || true
-          tail -5 /tmp/validate.log
-          grep -E "^(ERROR|SCRIPT ERROR)" /tmp/validate.err | head -10 || true
-          grep -q "ALL GOOD" /tmp/validate.log || {
-            echo "::error::validate suite did not pass"; exit 1; }
+          "$GODOT_BIN" --headless --path . res://scenes/test/validate.tscn >/tmp/v.log 2>/tmp/v.err || true
+          tail -4 /tmp/v.log
+          grep -q "ALL GOOD" /tmp/v.log || { echo "::error::validate did not pass"; exit 1; }
 
-      - name: Show the installed export templates
+      - name: Let the editor complete the export preset
         run: |
-          D="$HOME/Library/Application Support/Godot/export_templates"
-          echo "templates dir: $D"
-          ls -la "$D" 2>/dev/null || echo "MISSING"
-          ls -la "$D"/*/ 2>/dev/null | grep -iE "ios|apple" || echo "no iOS template found"
+          # THE EXPORT IS REFUSED WITH AN EMPTY ERROR LIST on every host
+          # tried, so Godot will not say which check fails. The preset here
+          # is hand-written, and a hand-written preset lacks whatever options
+          # the exporter has gained since. Opening the project in the editor
+          # once makes Godot rewrite export_presets.cfg with every option at
+          # its default - the only way to get a complete preset without a GUI.
+          "$GODOT_BIN" --headless --path . --editor --quit-after 300 >/tmp/ed.out 2>/tmp/ed.err || true
+          echo "--- editor stderr (tail) ---"; tail -15 /tmp/ed.err || true
+          echo "--- iOS preset after the editor saw it ---"
+          sed -n '/^\[preset\.1\]/,/^\[preset\.2\]/p' export_presets.cfg | head -90
 
       - name: Export the Xcode project
         run: |
           set -euo pipefail
           mkdir -p build/ios
-          # Godot writes the Xcode project beside the named output path.
-          "$GODOT_BIN" --headless --path . \
-            --export-release "iOS" "$PWD/build/ios/PushTheBoulder.ipa" \
-            2>&1 | tail -30 || true
-          echo "--- what the export produced ---"
-          find build/ios -maxdepth 2 | head -40
+          "$GODOT_BIN" --headless --path . --export-release "iOS" "$PWD/build/ios/PushTheBoulder.ipa" >/tmp/e.out 2>/tmp/e.err || true
+          echo "===== stderr ====="; cat /tmp/e.err
+          echo "===== stdout tail ====="; tail -20 /tmp/e.out
+          echo "===== produced ====="; find build/ios -maxdepth 2 | head -40
 
       - name: Build the app, unsigned
         run: |
@@ -137,40 +117,22 @@ jobs:
           PROJECT=$(find build/ios -maxdepth 2 -name "*.xcodeproj" | head -1)
           if [ -z "$PROJECT" ]; then
             echo "::error::Godot did not produce an Xcode project."
-            echo "Contents of build/ios:"; find build/ios | head -60
             exit 1
           fi
-          echo "Building $PROJECT"
-          SCHEME=$(xcodebuild -project "$PROJECT" -list \
-            | awk '/Schemes:/{f=1;next} f&&NF{print $1;exit}')
-          echo "Scheme: $SCHEME"
-
-          # CODE_SIGNING_ALLOWED=NO is what makes this possible without an
-          # Apple Developer account. The result is a real .app that simply
-          # has no signature, which a sideloading tool adds later.
-          xcodebuild \
-            -project "$PROJECT" \
-            -scheme "$SCHEME" \
-            -configuration Release \
-            -sdk iphoneos \
-            -derivedDataPath "$PWD/build/derived" \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            ENABLE_BITCODE=NO \
-            | tail -40
+          SCHEME=$(xcodebuild -project "$PROJECT" -list | awk '/Schemes:/{f=1;next} f&&NF{print $1;exit}')
+          echo "Building $PROJECT (scheme $SCHEME)"
+          # CODE_SIGNING_ALLOWED=NO is what makes this work without an Apple
+          # Developer account: a real .app with no signature.
+          xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
+            -sdk iphoneos -derivedDataPath "$PWD/build/derived" \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            | tail -30
 
       - name: Package the IPA
         run: |
           set -euo pipefail
           APP=$(find build/derived -maxdepth 4 -name "*.app" -type d | head -1)
-          if [ -z "$APP" ]; then
-            echo "::error::No .app was built."
-            find build/derived -maxdepth 4 -type d | head -40
-            exit 1
-          fi
-          echo "Packaging $APP"
-          # An IPA is a zip with the app inside a folder called Payload.
+          [ -n "$APP" ] || { echo "::error::No .app was built."; exit 1; }
           rm -rf /tmp/Payload && mkdir -p /tmp/Payload
           cp -R "$APP" /tmp/Payload/
           mkdir -p dist
@@ -183,13 +145,11 @@ jobs:
           name: PushTheBoulder-unsigned-ipa
           path: dist/*.ipa
           if-no-files-found: error
-          retention-days: 30
 
-      - name: Upload the Xcode project too
+      - name: Upload the Xcode project
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: xcode-project
           path: build/ios
           if-no-files-found: warn
-          retention-days: 7
