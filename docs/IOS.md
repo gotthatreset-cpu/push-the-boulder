@@ -28,9 +28,15 @@ of it has run on an iPhone.
 
 ## Building it without a Mac: GitHub Actions
 
-`.github/workflows/ios.yml` runs the build on GitHub's `macos-14` runner,
-which has Xcode. Push, or run the workflow by hand, and it produces an
-**unsigned IPA** as a downloadable artifact.
+`.github/workflows/ios.yml` runs the build on GitHub's `macos-latest`
+runner, which has Xcode. Push, or run the workflow by hand, and it produces
+an **unsigned IPA** as a downloadable artifact.
+
+**This works.** Run 48489468344 produced `PushTheBoulder-unsigned.ipa`,
+34 MB, containing a genuine arm64 app bundle: an 82 MB Mach-O engine binary,
+the 8.8 MB game pack, compiled asset catalogue, launch storyboard and icons;
+portrait-locked, `MinimumOSVersion` 14.0, and no `_CodeSignature`, which is
+expected. Download it from the run's Artifacts section.
 
 What it does:
 
@@ -260,4 +266,9 @@ the safe-area insets are zero.
 - **Audio session behaviour is untested.** Whether the game correctly ducks
   for other audio, or resumes after a phone call, needs a device.
 - **The placeholder Team ID and bundle identifier will fail to sign** until you
-  replace them. That failure is loud, in Xcode, which is the right place for it.
+  replace them. The bundle identifier in the built IPA is
+  `com.example.pushtheboulder`; Sideloadly and Xcode both let you override it
+  at install time. That failure is loud, which is the right behaviour.
+- **Getting a 34 MB IPA to a phone** needs a download link, not a chat
+  attachment. The GitHub run artifact needs a logged-in GitHub session; a
+  GitHub Release asset on a public repo does not.
