@@ -23,8 +23,16 @@ signal run_summary(peak_height: float, grit_earned: float)
 ## Start from the selected camp. Off means always start at the floor above,
 ## which is what the early-stage tests assume.
 @export var use_camps: bool = true
-## How far down-hill of the rock the climber stands, in metres.
-@export var climber_back_off: float = 1.5
+## How far down-hill of the rock's NEAR FACE the climber's feet stand, in
+## metres.
+##
+## THIS MUST BE INSIDE ARM'S REACH. At 1.5 m the climber stood with both arms
+## stretched out and his hands closing on empty air a metre short of the rock
+## - the IK was working perfectly and clamping to a target it could never
+## get to. A 1.78 m figure has about 0.59 m of arm from the shoulder, and the
+## shoulder sits ~0.1 m forward of the feet, so anything past about 0.65 m
+## cannot be touched.
+@export var climber_back_off: float = 0.52
 
 @export_group("Flow")
 @export var restart_delay: float = 2.6

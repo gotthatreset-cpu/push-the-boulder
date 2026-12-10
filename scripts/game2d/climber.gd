@@ -130,7 +130,7 @@ func _draw() -> void:
 	var front_knee := _solve_joint(hip, front_foot, h * THIGH, h * SHIN, -1.0)
 	var back_knee := _solve_joint(hip, back_foot, h * THIGH, h * SHIN, -1.0)
 
-	_limb(back_foot, back_knee, hip, 0.055, 0.065, cloth_dark)
+	_limb(back_foot, back_knee, hip, 0.072, 0.092, cloth_dark)
 	# --- arms: both reach for the rock ---
 	var local_hands := _local_hand_target(h)
 	var far_shoulder := shoulder_mid + Vector2(0.0, -0.02)
@@ -139,7 +139,7 @@ func _draw() -> void:
 		h * UPPER_ARM, h * FOREARM, 1.0
 	)
 	_limb(far_shoulder, far_elbow, local_hands + Vector2(-0.03, -0.05),
-		0.040, 0.034, skin.darkened(0.22))
+		0.052, 0.044, skin.darkened(0.22))
 
 	# --- torso ---
 	_torso(hip, shoulder_mid)
@@ -155,12 +155,12 @@ func _draw() -> void:
 	)
 
 	# --- near leg and near arm, drawn last so they read as nearest ---
-	_limb(front_foot, front_knee, hip, 0.058, 0.068, cloth)
+	_limb(front_foot, front_knee, hip, 0.076, 0.096, cloth)
 	var near_shoulder := shoulder_mid
 	var near_elbow := _solve_joint(
 		near_shoulder, local_hands, h * UPPER_ARM, h * FOREARM, 1.0
 	)
-	_limb(near_shoulder, near_elbow, local_hands, 0.044, 0.036, skin)
+	_limb(near_shoulder, near_elbow, local_hands, 0.058, 0.046, skin)
 	# Hands.
 	draw_circle(_px(local_hands), 0.055 * Slope.PIXELS_PER_METRE, skin)
 
@@ -219,8 +219,8 @@ func _torso(hip: Vector2, shoulder: Vector2) -> void:
 	if along.length_squared() < 0.0001:
 		return
 	var side := Vector2(-along.y, along.x).normalized()
-	var hip_w := 0.105 * Slope.PIXELS_PER_METRE
-	var chest_w := 0.135 * Slope.PIXELS_PER_METRE
+	var hip_w := 0.150 * Slope.PIXELS_PER_METRE
+	var chest_w := 0.205 * Slope.PIXELS_PER_METRE
 	var mid := hip.lerp(shoulder, 0.55)
 	draw_colored_polygon(PackedVector2Array([
 		_px(hip) + side * hip_w,

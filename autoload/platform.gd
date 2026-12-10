@@ -24,17 +24,23 @@ signal safe_area_changed(area: Rect2i)
 var force_touch: bool = false: set = _set_force_touch
 
 
-## Logical width the UI is designed against, in viewport units. The theme's
-## font sizes and paddings are tuned for roughly this much width on the short
-## axis, so matching it on a phone makes the UI the same apparent size as it
-## is on a monitor.
-const DESIGN_SHORT_AXIS := 430.0
+## Logical width the UI is laid out in, in viewport units, once scaled.
+##
+## NOT AN AESTHETIC CHOICE - it is dictated by the widest thing the UI
+## contains. The menu buttons carry a hard custom_minimum_size of 420 units
+## and the title rule is 430, so a design width of 430 left literally no room
+## for margins and pushed the title off the side of the screen. 560 fits the
+## button column with room either side.
+##
+## On a 375 pt phone at 2x this makes the smallest 13-unit font about 17
+## device pixels, which is comfortably readable.
+const DESIGN_SHORT_AXIS := 560.0
 
 
 func _ready() -> void:
 	var name := OS.get_name()
 	ios = name == "iOS"
-	touch = ios or name == "Android"
+	touch = _detect_touch(name)
 
 	# --touch-preview makes a desktop build lay itself out like a phone.
 	#
@@ -57,38 +63,44 @@ func _on_resized() -> void:
 	_refresh_safe_area()
 
 
-## THE UI WAS DESIGNED FOR A MONITOR AND IS UNREADABLE ON A PHONE WITHOUT
-## THIS.
+## The UI is scaled by Godot's own stretch, not here.
 ##
-## The theme's smallest font is 13 units. With the project's 1600-unit-wide
-## base stretched onto a 1170 px portrait screen, one unit is about 0.73
-## device pixels, so that font lands at roughly 9 px - illegible. Rather than
-## rewrite every size in the theme, the whole Control layer is scaled once,
-## here, which also fixes paddings, borders and tap targets together.
+## There WAS a content_scale_factor applied here, and it was a mistake: the
+## project already stretches a fixed design size onto the screen, so scaling
+## the Control layer on top of that meant two mechanisms resizing the same UI
+## against each other. The result on a phone was a menu both too large and
+## clipped at the same time.
 ##
-## Desktop is left alone: a factor of 1.0 changes nothing.
+## The design size is now portrait (720x1280), which is what the stretch
+## needs to produce a sensible phone layout, and this is left at 1.0.
 func _apply_ui_scale() -> void:
 	var root := get_tree().root
-	if root == null:
-		return
-	if not touch:
+	if root != null:
 		root.content_scale_factor = 1.0
-		return
-	var screen := DisplayServer.window_get_size()
-	var short_axis := float(mini(screen.x, screen.y))
-	if short_axis <= 0.0:
-		return
-	root.content_scale_factor = clampf(
-		short_axis / DESIGN_SHORT_AXIS, 1.0, 4.0
-	)
 
 
 func _set_force_touch(value: bool) -> void:
 	force_touch = value
-	var name := OS.get_name()
-	touch = value or name == "iOS" or name == "Android"
+	touch = value or _detect_touch(OS.get_name())
 	_apply_ui_scale()
 	_refresh_safe_area()
+
+
+## Is this a touch device?
+##
+## ASKING THE OS NAME IS NOT ENOUGH, and getting this wrong makes the game
+## unplayable rather than merely awkward. A web build running in Safari on an
+## iPhone reports its OS as "Web", not "iOS" - so a check for the platform
+## name alone showed no touch controls at all on the one device most likely
+## to be running the web build, and the game has no other way to push the
+## rock.
+##
+## DisplayServer.is_touchscreen_available() answers the question actually
+## being asked: can this thing be touched.
+func _detect_touch(platform_name: String) -> bool:
+	if platform_name == "iOS" or platform_name == "Android":
+		return true
+	return DisplayServer.is_touchscreen_available()
 
 
 ## Where it is safe to put something the player must be able to see or tap.

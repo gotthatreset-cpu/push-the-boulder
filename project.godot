@@ -14,7 +14,7 @@ config/name="Push the Boulder"
 config/description="A first-person incremental game about pushing a boulder up an endless mountain."
 run/main_scene="res://scenes/ui/main_menu.tscn"
 config/icon="res://icon.png"
-config/features=PackedStringArray("4.7", "Mobile")
+config/features=PackedStringArray("4.7", "GL Compatibility")
 
 [autoload]
 
@@ -157,4 +157,18 @@ restart_run={
 
 [rendering]
 
-anti_aliasing/quality/msaa_3d=2
+; COMPATIBILITY (OpenGL ES 3 / WebGL 2) EVERYWHERE.
+;
+; The game was Forward+ when it was 3D, and nothing it does now needs that:
+; it is flat 2D polygons and lines. Compatibility runs on WebGL 2, which is
+; what makes a browser build possible at all, and on older iPhones that the
+; Vulkan-based Mobile renderer drops.
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+renderer/rendering_method.web="gl_compatibility"
+
+; MSAA on the 2D buffer, not the 3D one. msaa_3d was left over from the
+; first-person build and did nothing after the port - the hill's edges were
+; aliased and the setting that would have fixed them was pointed at a
+; renderer the game no longer uses.
+anti_aliasing/quality/msaa_2d=2
