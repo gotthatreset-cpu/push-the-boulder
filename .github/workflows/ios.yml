@@ -80,7 +80,8 @@ jobs:
           fi
 
       - name: Import the project
-        run: "$GODOT_BIN" --headless --path . --import 2>&1 | tail -15
+        run: |
+          "$GODOT_BIN" --headless --path . --import 2>&1 | tail -15
 
       - name: Run the test suites
         run: |
