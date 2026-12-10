@@ -113,6 +113,13 @@ jobs:
           grep -q "ALL GOOD" /tmp/validate.log || {
             echo "::error::validate suite did not pass"; exit 1; }
 
+      - name: Show the installed export templates
+        run: |
+          D="$HOME/Library/Application Support/Godot/export_templates"
+          echo "templates dir: $D"
+          ls -la "$D" 2>/dev/null || echo "MISSING"
+          ls -la "$D"/*/ 2>/dev/null | grep -iE "ios|apple" || echo "no iOS template found"
+
       - name: Export the Xcode project
         run: |
           set -euo pipefail

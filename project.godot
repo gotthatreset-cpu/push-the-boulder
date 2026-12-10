@@ -164,7 +164,11 @@ restart_run={
 ; what makes a browser build possible at all, and on older iPhones that the
 ; Vulkan-based Mobile renderer drops.
 renderer/rendering_method="gl_compatibility"
-renderer/rendering_method.mobile="gl_compatibility"
+; iOS MUST BE METAL. Apple deprecated OpenGL ES, and Godot's iOS target
+; renders through Metal - asking for gl_compatibility on mobile makes the
+; iOS export invalid, which it reports as a configuration error with an
+; empty message rather than saying so.
+renderer/rendering_method.mobile="mobile"
 renderer/rendering_method.web="gl_compatibility"
 
 ; MSAA on the 2D buffer, not the 3D one. msaa_3d was left over from the
