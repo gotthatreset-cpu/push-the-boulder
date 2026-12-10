@@ -45,28 +45,28 @@ What it does:
    without an Apple Developer account.
 6. Packages the `.app` into `Payload/` and zips it into a `.ipa`.
 
-### macOS runners need a public repo, or a payment method
+### The runner label matters: `macos-14` is retired
 
-The first runs of this workflow were **cancelled before their first step**.
-That is not a workflow error, and it took a direct experiment to be sure of:
-a throwaway workflow with one Ubuntu job and one macOS job, pushed to the
-same private repository, gave
+The first runs of this workflow were **cancelled before their first step** -
+no logs, no error, just a cancelled job. That looks like a billing or quota
+problem and it is not one.
 
-| runner | result |
+I guessed wrong first. A test with one Ubuntu job and one `macos-14` job
+showed Ubuntu succeeding and macOS cancelled, which pointed at macOS minutes
+billing at 10x on a private repo. Making the repository public changed
+nothing - still cancelled. The actual test that settled it ran four jobs,
+one per label:
+
+| label | result |
 |---|---|
-| `ubuntu-latest` | success, 3 steps ran |
-| `macos-14` | cancelled, 0 steps ran |
+| `macos-latest` | success |
+| `macos-26` | success |
+| `macos-15` | success |
+| `macos-14` | **cancelled, 0 steps** |
 
-macOS minutes bill at **10x** the Linux rate, and a free account cannot spend
-them on a **private** repository without a payment method and spending limit.
-
-Two ways forward:
-
-- **Make the repository public.** Actions, including macOS runners, are free
-  and unlimited for public repositories. The cost is that the source becomes
-  publicly visible.
-- **Keep it private and add a payment method** with a spending limit on
-  GitHub. One IPA build is a few macOS minutes.
+GitHub retires runner images, and a workflow asking for a retired label is
+cancelled silently rather than failing with "no such runner". The workflow
+now uses `macos-latest`.
 
 ### Unsigned means it will not install by tapping it
 
