@@ -68,45 +68,65 @@ GitHub retires runner images, and a workflow asking for a retired label is
 cancelled silently rather than failing with "no such runner". The workflow
 now uses `macos-latest`.
 
-### Where it actually stops: the export needs Apple signing material
+### What actually blocked the export: one project setting, reported as nothing
 
-After the runner label was fixed, CI gets a long way: Godot installs, the
-project imports, **all 354 validate checks pass on macOS**, and then the
-export is refused with a configuration error whose message is empty.
+The export was refused with a configuration error **whose message was
+empty**. Godot would not say which check failed, so this took far too long
+and two wrong conclusions along the way.
 
-These were ruled out by direct test, not by guessing:
+The cause is in Godot's own source,
+`editor/export/editor_export_platform_apple_embedded.cpp`:
+
+```cpp
+if (!ResourceImporterTextureSettings::should_import_etc2_astc()) {
+    valid = false;
+}
+```
+
+It sets `valid = false` and appends **no text**. It is the only failing check
+in that whole function that writes nothing, which is exactly the symptom:
+`due to configuration errors:` followed by an empty line.
+
+`should_import_etc2_astc()` returns the project setting
+`rendering/textures/vram_compression/import_etc2_astc`, or failing that
+whether the *host* prefers ETC2/ASTC. Windows and macOS hosts prefer
+S3TC/BPTC. So with the setting off, the check can only fail — on precisely
+the machines anyone would export from. The fix is one line in
+`project.godot`, and it is correct rather than a workaround: iOS needs
+ETC2/ASTC textures either way.
+
+After it, `--export-release "iOS"` completes even on Windows, warning only
+that packaging the `.ipa` itself needs macOS — which is what the workflow's
+`xcodebuild` step does.
+
+#### Two things I got wrong first
+
+I claimed the blocker was **Apple signing material**, reasoning that
+`--export-pack` succeeded while `--export-release` did not, so the
+difference had to be the signing path. The inference was wrong: both paths
+run the same validation, and the pack path simply skips it.
+
+Before that I claimed macOS runners cannot bill to a private repo on a free
+account. Making the repo public changed nothing; the real cause was a retired
+runner label. The repository did not need to be public.
+
+What was actually ruled out by test:
 
 | suspect | test | verdict |
 |---|---|---|
-| runner label | four labels, one job each | **real** - `macos-14` retired |
-| private-repo macOS billing | made the repo public | not it |
+| runner label | four labels, one job each | **real** — `macos-14` retired, cancelled with no logs |
+| private-repo macOS billing | made the repo public | not it, and my reason was wrong |
 | export templates | listed the runner's template dir | present, 203 MB |
 | icons | supplied all 12 slots | not it |
 | renderer | tried gl_compatibility and Metal | not it |
 | Team ID / min iOS | blanked each in turn | both report **named** errors, so the message mechanism works |
 | export method | App Store vs Development | not it |
+| **ETC2/ASTC import setting** | read Godot's validation source, flipped it | **this was it** |
 
-The discriminating test: `--export-pack` for the same iOS preset
-**succeeds** and writes an 8.4 MB pack, while `--export-release` is refused.
-The pack path uses the preset and every project resource but skips the
-platform binary and signing; the full export does not. So the preset and the
-project are fine, and what is missing is **Apple signing material** - a
-certificate and provisioning profile - which neither a Windows machine nor a
-bare CI runner has.
-
-To finish this in CI you need, from an Apple Developer account:
-
-1. A signing certificate exported as `.p12`, and its password.
-2. A provisioning profile for the bundle identifier.
-3. Both added as repository secrets and imported into the runner's keychain
-   before the export step.
-
-A free Apple ID can produce a development certificate, but you have to
-generate it from Xcode on a Mac first - which is the same wall as before,
-just further along it.
-
-**The web build has none of this problem** and runs on an iPhone today. See
-docs/WEB.md.
+The lesson that would have saved the time: when a tool reports a failure with
+an empty message, read the tool's source for the branch that fails without
+writing one. Guessing from which commands do and do not work found a
+plausible story that was false.
 
 ### Unsigned means it will not install by tapping it
 

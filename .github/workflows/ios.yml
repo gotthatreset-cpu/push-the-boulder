@@ -90,27 +90,19 @@ jobs:
           tail -4 /tmp/v.log
           grep -q "ALL GOOD" /tmp/v.log || { echo "::error::validate did not pass"; exit 1; }
 
-      - name: Let the editor complete the export preset
-        run: |
-          # THE EXPORT IS REFUSED WITH AN EMPTY ERROR LIST on every host
-          # tried, so Godot will not say which check fails. The preset here
-          # is hand-written, and a hand-written preset lacks whatever options
-          # the exporter has gained since. Opening the project in the editor
-          # once makes Godot rewrite export_presets.cfg with every option at
-          # its default - the only way to get a complete preset without a GUI.
-          "$GODOT_BIN" --headless --path . --editor --quit-after 300 >/tmp/ed.out 2>/tmp/ed.err || true
-          echo "--- editor stderr (tail) ---"; tail -15 /tmp/ed.err || true
-          echo "--- iOS preset after the editor saw it ---"
-          sed -n '/^\[preset\.1\]/,/^\[preset\.2\]/p' export_presets.cfg | head -90
-
       - name: Export the Xcode project
         run: |
           set -euo pipefail
           mkdir -p build/ios
-          "$GODOT_BIN" --headless --path . --export-release "iOS" "$PWD/build/ios/PushTheBoulder.ipa" >/tmp/e.out 2>/tmp/e.err || true
+          # Godot on macOS can run xcodebuild itself, but only with signing
+          # material. Without it the run stops after writing the Xcode
+          # project, which is what the next step needs, so a non-zero exit
+          # here is not necessarily a failure - the check is whether the
+          # .xcodeproj exists.
+          "$GODOT_BIN" --headless --path . --export-release "iOS"             "$PWD/build/ios/PushTheBoulder.ipa" >/tmp/e.out 2>/tmp/e.err || true
           echo "===== stderr ====="; cat /tmp/e.err
           echo "===== stdout tail ====="; tail -20 /tmp/e.out
-          echo "===== produced ====="; find build/ios -maxdepth 2 | head -40
+          echo "===== produced ====="; find build/ios -maxdepth 1 | head -20
 
       - name: Build the app, unsigned
         run: |

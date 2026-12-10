@@ -165,9 +165,9 @@ restart_run={
 ; Vulkan-based Mobile renderer drops.
 renderer/rendering_method="gl_compatibility"
 ; iOS MUST BE METAL. Apple deprecated OpenGL ES, and Godot's iOS target
-; renders through Metal - asking for gl_compatibility on mobile makes the
-; iOS export invalid, which it reports as a configuration error with an
-; empty message rather than saying so.
+; renders through Metal, so the mobile renderer is the only one that works
+; there. (An earlier version of this comment blamed the empty-message export
+; error on this line. That was wrong - see import_etc2_astc below.)
 renderer/rendering_method.mobile="mobile"
 renderer/rendering_method.web="gl_compatibility"
 
@@ -176,3 +176,18 @@ renderer/rendering_method.web="gl_compatibility"
 ; aliased and the setting that would have fixed them was pointed at a
 ; renderer the game no longer uses.
 anti_aliasing/quality/msaa_2d=2
+
+; THIS IS WHAT BLOCKED THE iOS EXPORT, and it cost hours to find.
+;
+; Godot's Apple-embedded exporter calls should_import_etc2_astc() and, if it
+; is false, sets valid = false WITHOUT appending any message
+; (editor/export/editor_export_platform_apple_embedded.cpp). It is the only
+; failing check in that whole function that writes no text, so the export is
+; refused with "due to configuration errors:" and nothing after the colon.
+;
+; should_import_etc2_astc() returns this setting, or else whether the HOST
+; prefers ETC2/ASTC. A Windows or macOS host prefers S3TC/BPTC, so with the
+; setting off the check can only fail - on exactly the machines anyone would
+; export from. iOS needs ETC2/ASTC textures regardless, so turning it on is
+; correct and not a workaround.
+textures/vram_compression/import_etc2_astc=true
