@@ -68,6 +68,46 @@ GitHub retires runner images, and a workflow asking for a retired label is
 cancelled silently rather than failing with "no such runner". The workflow
 now uses `macos-latest`.
 
+### Where it actually stops: the export needs Apple signing material
+
+After the runner label was fixed, CI gets a long way: Godot installs, the
+project imports, **all 354 validate checks pass on macOS**, and then the
+export is refused with a configuration error whose message is empty.
+
+These were ruled out by direct test, not by guessing:
+
+| suspect | test | verdict |
+|---|---|---|
+| runner label | four labels, one job each | **real** - `macos-14` retired |
+| private-repo macOS billing | made the repo public | not it |
+| export templates | listed the runner's template dir | present, 203 MB |
+| icons | supplied all 12 slots | not it |
+| renderer | tried gl_compatibility and Metal | not it |
+| Team ID / min iOS | blanked each in turn | both report **named** errors, so the message mechanism works |
+| export method | App Store vs Development | not it |
+
+The discriminating test: `--export-pack` for the same iOS preset
+**succeeds** and writes an 8.4 MB pack, while `--export-release` is refused.
+The pack path uses the preset and every project resource but skips the
+platform binary and signing; the full export does not. So the preset and the
+project are fine, and what is missing is **Apple signing material** - a
+certificate and provisioning profile - which neither a Windows machine nor a
+bare CI runner has.
+
+To finish this in CI you need, from an Apple Developer account:
+
+1. A signing certificate exported as `.p12`, and its password.
+2. A provisioning profile for the bundle identifier.
+3. Both added as repository secrets and imported into the runner's keychain
+   before the export step.
+
+A free Apple ID can produce a development certificate, but you have to
+generate it from Xcode on a Mac first - which is the same wall as before,
+just further along it.
+
+**The web build has none of this problem** and runs on an iPhone today. See
+docs/WEB.md.
+
 ### Unsigned means it will not install by tapping it
 
 An unsigned IPA is a real app with no signature. iOS will not run it until
