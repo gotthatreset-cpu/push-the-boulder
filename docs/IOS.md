@@ -45,6 +45,29 @@ What it does:
    without an Apple Developer account.
 6. Packages the `.app` into `Payload/` and zips it into a `.ipa`.
 
+### macOS runners need a public repo, or a payment method
+
+The first runs of this workflow were **cancelled before their first step**.
+That is not a workflow error, and it took a direct experiment to be sure of:
+a throwaway workflow with one Ubuntu job and one macOS job, pushed to the
+same private repository, gave
+
+| runner | result |
+|---|---|
+| `ubuntu-latest` | success, 3 steps ran |
+| `macos-14` | cancelled, 0 steps ran |
+
+macOS minutes bill at **10x** the Linux rate, and a free account cannot spend
+them on a **private** repository without a payment method and spending limit.
+
+Two ways forward:
+
+- **Make the repository public.** Actions, including macOS runners, are free
+  and unlimited for public repositories. The cost is that the source becomes
+  publicly visible.
+- **Keep it private and add a payment method** with a spending limit on
+  GitHub. One IPA build is a few macOS minutes.
+
 ### Unsigned means it will not install by tapping it
 
 An unsigned IPA is a real app with no signature. iOS will not run it until
