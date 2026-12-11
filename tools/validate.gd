@@ -97,6 +97,8 @@ func _ready() -> void:
 	await _check_menus()
 	_step("theme")
 	await _check_theme()
+	_step("sprite sheets")
+	_check_sprite_sheets()
 	_step("save slots")
 	await _check_save_slots()
 	_step("export_setup")
@@ -2292,6 +2294,57 @@ func _check_backup_recovery() -> void:
 
 
 # --- plumbing --------------------------------------------------------------
+
+## The Blender sheets have to match the constants that slice them.
+##
+## This is the one way the art pipeline can break SILENTLY. Nothing throws if
+## a sheet is re-rendered at a different tile size: the code happily reads
+## whatever rectangle the constants point at, and the game draws a quarter of
+## one rock and three quarters of its neighbour. That looks like a bad
+## drawing rather than a mistake, which is exactly how it would survive a
+## playthrough. Multiplying the numbers out here costs nothing and makes the
+## failure loud.
+func _check_sprite_sheets() -> void:
+	_check_one_sheet(
+		"boulder", Boulder2D.ROLL_SHEET,
+		Vector2(Boulder2D.SHEET_TILE, Boulder2D.SHEET_TILE),
+		Boulder2D.SHEET_FRAMES, Boulder2D.SHEET_COLUMNS,
+		Boulder2D.SHEET_MEAN, Boulder2D.SHEET_PEAK
+	)
+	_check_one_sheet(
+		"plants", TerrainView.PLANT_SHEET, TerrainView.PLANT_TILE,
+		TerrainView.PLANT_VARIANTS, TerrainView.PLANT_COLUMNS,
+		TerrainView.PLANT_MEAN, TerrainView.PLANT_PEAK
+	)
+	_check_one_sheet(
+		"rocks", TerrainView.STONE_SHEET, TerrainView.STONE_TILE,
+		TerrainView.STONE_VARIANTS, TerrainView.STONE_COLUMNS,
+		TerrainView.STONE_MEAN, TerrainView.STONE_PEAK
+	)
+
+
+func _check_one_sheet(
+	label: String, sheet: Texture2D, tile: Vector2,
+	frames: int, columns: int, mean: float, peak: float
+) -> void:
+	_ok(sheet != null, "%s sheet loads" % label)
+	if sheet == null:
+		return
+	var rows := int(ceil(float(frames) / float(columns)))
+	var wanted := Vector2i(int(tile.x) * columns, int(tile.y) * rows)
+	_ok(sheet.get_size() == Vector2(wanted),
+		"%s sheet is %dx%d, the size its tile and column count imply" % [
+			label, wanted.x, wanted.y])
+	# The last frame has to be INSIDE the sheet. A sheet with a part-filled
+	# bottom row is fine; one whose frame count overruns its rows is not.
+	_ok(frames <= columns * rows,
+		"%s sheet has room for all %d frames" % [label, frames])
+	# A mean of zero would make SpriteTint divide by its own floor and wash
+	# everything to white; a peak below the mean is simply impossible and
+	# means the two were copied from different renders.
+	_ok(mean > 0.0 and peak >= mean,
+		"%s brightness constants are a real measurement" % label)
+
 
 func _ok(condition: bool, label: String) -> void:
 	_checks += 1

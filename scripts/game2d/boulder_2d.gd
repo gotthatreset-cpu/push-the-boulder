@@ -377,14 +377,8 @@ func _draw_rendered_rock(r: float) -> void:
 
 
 ## The body colour, divided back out of the render's own grey so the rock
-## lands at the brightness it is meant to be, and capped so the brightest
-## pixel of the brightest boulder still stops short of pure white.
+## lands at the brightness it is meant to be. SpriteTint explains why; the
+## hillside scatter sheets need exactly the same correction, so the sum lives
+## in one place rather than in each thing that draws a grey render.
 func _sprite_tint() -> Color:
-	var brightest := maxf(maxf(_body_colour.r, _body_colour.g), _body_colour.b)
-	var gain := 1.0 / SHEET_MEAN
-	if brightest > 0.0:
-		gain = minf(gain, 1.0 / (SHEET_PEAK * brightest))
-	return Color(
-		_body_colour.r * gain, _body_colour.g * gain, _body_colour.b * gain,
-		_body_colour.a
-	)
+	return SpriteTint.for_colour(_body_colour, SHEET_MEAN, SHEET_PEAK)

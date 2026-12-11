@@ -4,7 +4,8 @@ extends Node
 ##
 ## Run it as a SCENE, never with --script:
 ##
-##   godot --path . res://scenes/test/shoot.tscn -- out.png [frames] [grit]
+##   godot --path . res://scenes/test/shoot.tscn -- \
+##       out.png [frames] [grit] [width] [height] [altitude]
 ##
 ## --script does not register autoloads in this project, and every autoload
 ## from GameState to UiTheme would be missing. That mistake has been made here
@@ -52,6 +53,18 @@ func _ready() -> void:
 		GameState.grit = grit
 		# The row repaints off this signal rather than polling every frame.
 		EventBus.stats_recomputed.emit()
+
+	# Optional sixth argument: pretend the climb began this high up, so a
+	# screenshot can show a zone other than the one at the foot of the
+	# mountain. ZoneManager keys off GameState.altitude(), so moving the
+	# start and re-emitting the height is enough to repaint the whole zone.
+	# Only the PALETTE moves - the hill under the boulder is still the
+	# geometry of the bottom - but the palette is exactly what a scatter,
+	# sky or zone-colour change needs looking at, and faking it here beats
+	# idling a run for twenty minutes to reach the snowline.
+	if args.size() > 5:
+		GameState.run_start_altitude = float(args[5])
+		EventBus.height_changed.emit(GameState.current_height)
 
 	await _settle(frames)
 	_dump_controls()

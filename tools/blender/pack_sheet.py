@@ -19,6 +19,37 @@ import sys
 from PIL import Image
 
 
+def _report_edges(names: list, frames: list) -> None:
+    """Say which tile edges the art touches, and how full each tile is.
+
+    Art that runs off the edge of its tile is CLIPPED, and clipping is close
+    to invisible once the sprite is twenty pixels tall in the game - it just
+    looks like the artist drew a flat-sided bush. Reporting it here, where
+    the frames are still full size, is the only cheap moment to catch it.
+
+    Touching an edge is not always wrong: the scatter sheets are rendered
+    with the ground plane ON the bottom edge on purpose. So this reports
+    rather than fails, and the caller reads it.
+    """
+    print("edges touched (L R T B) and how much of the tile the art fills:")
+    for name, frame in zip(names, frames):
+        alpha = frame.getchannel("A")
+        box = alpha.getbbox()
+        if box is None:
+            print("  %s  EMPTY - nothing rendered" % name)
+            continue
+        left, top, right, bottom = box
+        touched = "".join((
+            "L" if left == 0 else "-",
+            "R" if right == frame.width else "-",
+            "T" if top == 0 else "-",
+            "B" if bottom == frame.height else "-",
+        ))
+        print("  %s  %s  art %dx%d of %dx%d" % (
+            name, touched, right - left, bottom - top, frame.width, frame.height,
+        ))
+
+
 def main() -> int:
     if len(sys.argv) < 3:
         print(__doc__)
@@ -43,6 +74,8 @@ def main() -> int:
     if alpha_min != 0:
         print("no transparent pixels found - film_transparent was off")
         return 1
+
+    _report_edges(names, frames)
 
     rows = (len(frames) + columns - 1) // columns
     sheet = Image.new("RGBA", (columns * tile_w, rows * tile_h), (0, 0, 0, 0))

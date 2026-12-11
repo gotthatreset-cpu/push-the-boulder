@@ -275,12 +275,27 @@ func _apply_zone_palette(index: int) -> void:
 	var id := String(zone.get("id", "meadow"))
 	var ground := _colour(zone.get("ground_colour", ""), Color(0.36, 0.42, 0.26))
 
+	# Loose rock is the zone's own earth pulled most of the way towards a
+	# neutral stone grey. Deriving it instead of listing eight more colours in
+	# zones.json keeps the hillside looking like it is made of one material:
+	# a hand-picked grey would float off the snowline and sink into the
+	# meadow, and someone would have to re-pick it every time a zone's ground
+	# colour was tuned.
+	var stone := ground.lerp(Color(0.60, 0.58, 0.55), 0.62)
+	# Bare zones are strewn with rock; the green ones get the occasional one.
+	# Rock is the one thing that belongs on all eight, which is the point of
+	# the sheet: before it, the six zones from the cliffs up - most of the
+	# game - were a flat coloured slab with nothing on them at all.
+	var bare := id not in ["meadow", "forest"]
+
 	terrain.set_palette(
 		ground,
 		ground.darkened(0.42),
 		ground.lightened(0.22),
 		ground.lightened(0.10).lerp(Color(0.35, 0.6, 0.2), 0.35),
-		id in ["meadow", "forest"]
+		id in ["meadow", "forest"],
+		stone,
+		0.62 if bare else 0.26
 	)
 
 	var sky_top := _colour(zone.get("sky_colour", ""), Color(0.38, 0.60, 0.86))

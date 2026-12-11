@@ -30,12 +30,51 @@ var surface_line: Color = Color(0.48, 0.56, 0.32)
 var tuft: Color = Color(0.43, 0.56, 0.26)
 ## Set false in zones with nothing growing on them.
 var tufted: bool = true
+var stone: Color = Color(0.55, 0.53, 0.50)
+## How often a rock slot is actually filled. Set per zone: bare rock zones
+## want a hillside strewn with it, a meadow wants the occasional one.
+var stone_density: float = 0.3
 
 ## Tufts are placed from a fixed seed so they do not crawl as the camera
 ## moves - the thing that would instantly give away that this is redrawn
 ## every frame.
 const TUFT_SEED := 90210
 const TUFT_SPACING := 1.1
+const STONE_SEED := 40127
+## Wider than the tufts, and NOT a multiple of TUFT_SPACING: a common factor
+## would stack every rock on top of a tuft, forever.
+##
+## 2.6 rather than the 3.7 this started at. The camera shows about 24 metres
+## of hill, so 3.7 put four rocks on screen in a zone called Rocky Cliffs,
+## which looked like a brown slab somebody had dropped a few pebbles on.
+const STONE_SPACING := 2.6
+
+# --- the Blender sheets; see tools/blender/make_scatter.py and docs/ASSETS.md
+#
+# Both are rendered with the GROUND PLANE ON THE TILE'S BOTTOM EDGE, which is
+# why everything below anchors its bottom edge to the surface and nothing
+# here has to guess where the soil line is inside the art.
+const PLANT_SHEET: Texture2D = preload("res://assets/sprites/scatter_plants.png")
+const PLANT_TILE := Vector2(128.0, 128.0)
+const PLANT_VARIANTS := 8
+const PLANT_COLUMNS := 4
+## Metres of world one plant tile covers, from make_scatter.py's KINDS table.
+## The tile is square, so this is both its width and its height.
+const PLANT_TILE_METRES := 1.0
+## Measured by pack_sheet.py. Re-render the sheet and these change.
+const PLANT_MEAN := 0.591
+const PLANT_PEAK := 0.727
+
+const STONE_SHEET: Texture2D = preload("res://assets/sprites/scatter_rocks.png")
+const STONE_TILE := Vector2(256.0, 128.0)
+const STONE_VARIANTS := 8
+const STONE_COLUMNS := 4
+## The rock tile's WIDTH in metres. It is twice as wide as it is tall, so the
+## height follows from the tile's own aspect and is not a second constant to
+## get out of step.
+const STONE_TILE_METRES := 1.9
+const STONE_MEAN := 0.639
+const STONE_PEAK := 0.729
 
 
 func setup(new_slope: Slope) -> void:
@@ -44,13 +83,16 @@ func setup(new_slope: Slope) -> void:
 
 func set_palette(
 	new_ground: Color, new_deep: Color, new_line: Color,
-	new_tuft: Color, has_tufts: bool
+	new_tuft: Color, has_tufts: bool,
+	new_stone: Color, new_stone_density: float
 ) -> void:
 	ground = new_ground
 	ground_deep = new_deep
 	surface_line = new_line
 	tuft = new_tuft
 	tufted = has_tufts
+	stone = new_stone
+	stone_density = clampf(new_stone_density, 0.0, 1.0)
 	queue_redraw()
 
 
@@ -87,21 +129,35 @@ func _draw() -> void:
 		band.append(surface[i] + Vector2(0.0, band_depth))
 	draw_colored_polygon(band, ground)
 
+	# --- loose rock, UNDER the surface line ---
+	# Drawn before the line so the line runs across each rock's foot. That
+	# 3-pixel stroke is what makes a rock look bedded into the hill rather
+	# than balanced on top of it about to roll away.
+	if stone_density > 0.0:
+		_draw_stones(from, to)
+
 	# --- the surface line ---
 	draw_polyline(surface, surface_line, 3.0, true)
 
-	# --- tufts ---
+	# --- tufts, OVER the surface line, because grass grows out of the soil ---
 	if tufted:
 		_draw_tufts(from, to)
 
 
-## Grass, scrub or whatever this zone grows, in little fans along the surface.
+## Grass, scrub or whatever this zone grows, in clumps along the surface.
+##
+## The clumps are Blender renders (tools/blender/make_scatter.py). Before
+## them this drew each blade as a 1.6-pixel line, which at the game's zoom
+## was a row of green scratches; the sheet gives real shading and a real
+## silhouette for the same number of draw calls - fewer, in fact, since a
+## clump is now one textured rect instead of up to four lines.
 func _draw_tufts(from: float, to: float) -> void:
 	var rng := RandomNumberGenerator.new()
 	# Snap to the spacing grid so each tuft keeps its identity as the camera
 	# moves and the span slides.
 	var first := floorf(from / TUFT_SPACING)
 	var last := ceilf(to / TUFT_SPACING)
+	var tint := SpriteTint.for_colour(tuft, PLANT_MEAN, PLANT_PEAK)
 	var i := first
 	while i <= last:
 		var d := i * TUFT_SPACING
@@ -112,17 +168,90 @@ func _draw_tufts(from: float, to: float) -> void:
 		rng.seed = TUFT_SEED + int(i) * 7919
 		if rng.randf() < 0.22:
 			continue
-		var jitter := rng.randf_range(-0.4, 0.4)
-		var at := slope.point_at_distance(d + jitter)
-		var normal := slope.normal_at(d + jitter)
-		var base := Slope.to_pixels(at)
-		var blades := rng.randi_range(2, 4)
-		for b in blades:
-			var height := rng.randf_range(0.16, 0.34)
-			var sway := rng.randf_range(-0.42, 0.42)
-			var tip_metres := at + normal * height + Vector2(sway * height, 0.0)
-			draw_line(
-				base + Vector2(rng.randf_range(-4.0, 4.0), 0.0),
-				Slope.to_pixels(tip_metres),
-				tuft, 1.6, true
-			)
+		var at := d + rng.randf_range(-0.4, 0.4)
+		# A fraction of the tile's natural size. The tile is square and the
+		# grass fills about three quarters of its height, so the middle of
+		# this range is a plant a third of a metre tall - which is what the
+		# old line-drawn blades came out at.
+		_draw_scatter(
+			PLANT_SHEET, PLANT_TILE, PLANT_COLUMNS,
+			rng.randi() % PLANT_VARIANTS,
+			at, PLANT_TILE_METRES * rng.randf_range(0.30, 0.58),
+			rng.randf() < 0.5, tint
+		)
+
+
+## Loose rock bedded into the hillside.
+##
+## New with the sheets: before this the ground was a bare coloured slab in
+## the six zones that grow nothing, from the cliffs upward, and those are
+## most of the game. Rock is the one thing that belongs on all eight.
+func _draw_stones(from: float, to: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	var first := floorf(from / STONE_SPACING)
+	var last := ceilf(to / STONE_SPACING)
+	var tint := SpriteTint.for_colour(stone, STONE_MEAN, STONE_PEAK)
+	var i := first
+	while i <= last:
+		var d := i * STONE_SPACING
+		i += 1.0
+		if d < 0.0:
+			continue
+		rng.seed = STONE_SEED + int(i) * 6151
+		# Drawn against the zone's density, NOT against a fixed chance, so a
+		# scree slope can be strewn with rock and a meadow can have one every
+		# twenty metres - from the same loop and the same grid.
+		if rng.randf() > stone_density:
+			continue
+		var at := d + rng.randf_range(-1.2, 1.2)
+		# The rock fills about seven tenths of its tile, so this range is a
+		# stone between a third of a metre and a metre across - small enough
+		# that the boulder still reads as the big thing on the hill.
+		_draw_scatter(
+			STONE_SHEET, STONE_TILE, STONE_COLUMNS,
+			rng.randi() % STONE_VARIANTS,
+			at, STONE_TILE_METRES * rng.randf_range(0.26, 0.74),
+			rng.randf() < 0.5, tint
+		)
+
+
+## Draw one scatter tile standing on the hill at `distance`.
+##
+## `metres_wide` is how wide the TILE is drawn, in metres - not how wide the
+## art inside it is, since the art does not reach the tile edges. The height
+## comes from the tile's own pixel aspect, so a sheet can be re-rendered at a
+## different shape without every caller having to be told about it.
+##
+## Both sheets put the ground plane on the tile's bottom edge, so the tile is
+## drawn from -span up to the surface point rather than centred on it, and
+## turned to stand along the surface normal. On a 30-degree slope an upright
+## sprite looks like it was pasted on afterwards; on the normal it looks like
+## it grew there.
+func _draw_scatter(
+	sheet: Texture2D, tile: Vector2, columns: int, variant: int,
+	distance: float, metres_wide: float,
+	flipped: bool, tint: Color
+) -> void:
+	var at := slope.point_at_distance(distance)
+	var normal := slope.normal_at(distance)
+	var width := metres_wide * Slope.PIXELS_PER_METRE
+	var height := width * tile.y / tile.x
+	var source := Rect2(
+		float(variant % columns) * tile.x,
+		float(variant / columns) * tile.y,
+		tile.x, tile.y
+	)
+	# metres-space y is up and pixel-space y is down, so the normal's y flips
+	# on the way across. atan2(x, y) is the angle that takes the sprite's own
+	# up vector onto it.
+	var angle := atan2(normal.x, normal.y)
+	# Mirroring doubles eight variants into sixteen for nothing, and stone
+	# and scrub have no handedness to give the trick away.
+	var facing := -1.0 if flipped else 1.0
+	draw_set_transform(Slope.to_pixels(at), angle, Vector2(facing, 1.0))
+	draw_texture_rect_region(
+		sheet, Rect2(-width * 0.5, -height, width, height), source, tint
+	)
+	# Leave the canvas as it was found: whatever draws next - the surface
+	# line, the next clump - expects an identity transform.
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
