@@ -1,0 +1,110 @@
+name: Windows build
+
+# Produces a single self-contained PushTheBoulder.exe, with the game pack
+# embedded, as a downloadable artifact. Unlike iOS there is no signing
+# involved: Windows will show a SmartScreen warning for an unsigned exe the
+# first time, and that is all.
+#
+# This runs on ubuntu-latest, not windows-latest. The Windows export only
+# needs the Windows export TEMPLATE, which is a prebuilt binary Godot
+# downloads for every platform; nothing in the export has to execute on
+# Windows. Linux runners are the cheapest minutes GitHub bills.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md']
+
+env:
+  GODOT_RELEASE: 4.7.2-stable
+  GODOT_DIR: 4.7.2.stable
+
+jobs:
+  build:
+    name: Build Windows exe
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot and export templates
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_RELEASE }}-linux
+
+      - name: Install Godot
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p ~/godot
+          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}"
+          curl -fL --retry 3 -o /tmp/godot.zip \
+            "${BASE}/Godot_v${GODOT_RELEASE}_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d ~/godot
+          curl -fL --retry 3 -o /tmp/templates.tpz \
+            "${BASE}/Godot_v${GODOT_RELEASE}_export_templates.tpz"
+          unzip -q /tmp/templates.tpz -d /tmp/templates
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          mv /tmp/templates/templates \
+            "$HOME/.local/share/godot/export_templates/${GODOT_DIR}"
+
+      - name: Point at the Godot binary
+        run: |
+          set -euo pipefail
+          GODOT_BIN=$(find ~/godot -maxdepth 1 -name "Godot_v*_linux.x86_64" | head -1)
+          chmod +x "$GODOT_BIN"
+          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
+          "$GODOT_BIN" --version
+
+      - name: Import the project
+        run: |
+          "$GODOT_BIN" --headless --path . --import 2>&1 | tail -10
+
+      # Separate from the export, and before it, so a broken game never ships
+      # as a build that merely compiled.
+      - name: Run the test suites
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --headless --path . res://scenes/test/validate.tscn \
+            >/tmp/v.log 2>/tmp/v.err || true
+          grep -E "checks, .* failed" /tmp/v.log || true
+          grep -q "ALL GOOD" /tmp/v.log || {
+            echo "::error::validate did not pass"; sed -n '1,60p' /tmp/v.err; exit 1; }
+
+      - name: Export
+        run: |
+          set -euo pipefail
+          mkdir -p build/windows
+          # stderr kept separate: a Godot export failure reports there, and
+          # piping both together has hidden it before.
+          "$GODOT_BIN" --headless --path . --export-release "Windows Desktop" \
+            "$PWD/build/windows/PushTheBoulder.exe" >/tmp/e.out 2>/tmp/e.err
+          echo "--- stderr ---"; cat /tmp/e.err
+          ls -lh build/windows/
+
+      # embed_pck=true means the exe must work with nothing beside it, and the
+      # icon and version resources have to be inside it. Exporting from Linux
+      # exercises Godot's PE resource writer on a host this was never verified
+      # on by hand, so check rather than assume.
+      - name: Check the exe is complete
+        run: |
+          set -euo pipefail
+          if [ -e build/windows/PushTheBoulder.pck ]; then
+            echo "::error::A separate .pck was produced; embed_pck is off."
+            exit 1
+          fi
+          python3 tools/check_windows_exe.py \
+            build/windows/PushTheBoulder.exe assets/icons/icon.ico
+
+      - name: Upload the build
+        uses: actions/upload-artifact@v4
+        with:
+          name: PushTheBoulder-windows
+          path: build/windows/PushTheBoulder.exe
+          if-no-files-found: error
