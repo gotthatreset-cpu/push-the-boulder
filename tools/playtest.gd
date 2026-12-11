@@ -113,12 +113,18 @@ func _ready() -> void:
 ## shallow or friction is too high and the whole game has no tension.
 func _test_idle_rollback() -> void:
 	print("\n-- idle: boulder should slip back --")
+	# "Unaided" is the whole premise, so the auto-pusher has to be off. It is
+	# on by default now, and leaving it on tested gravity against a climber
+	# actively working the other way.
+	var was_auto := _player.auto_push
+	_player.auto_push = false
 	_restart()
 	await _wait_physics(30)
 	var start := _boulder.height()
 	await _wait_physics(90)   # 1.5 s
 	var drift := _boulder.height() - start
 	_ok(drift < -0.05, "boulder rolls back unaided (%.3f m in 1.5 s)" % drift)
+	_player.auto_push = was_auto
 
 
 ## The core loop: holding push must gain height at a believable rate.
@@ -735,6 +741,12 @@ func _test_low_gravity() -> void:
 		"and the zone agrees (%s)" % ZoneManager.zone_name(ZoneManager.current_index)
 	)
 
+	# Setting run_start_altitude and then restarting does not put the rock at
+	# the bottom: begin_run() overwrites it from the SELECTED CAMP. This only
+	# ever looked right because nothing here had climbed far enough to unlock
+	# a camp; with the rock pushing itself, earlier tests do, and
+	# refresh_unlocks() selects the highest one. Ask for the bottom camp.
+	CampManager.select(0)
 	GameState.run_start_altitude = 0.0
 	_restart()
 	await _wait_physics(10)

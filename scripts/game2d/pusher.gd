@@ -24,6 +24,24 @@ extends Node
 @export var base_push_force: float = 3950.0
 @export var stamina_drain: float = 6.5
 @export var stamina_regen: float = 18.0
+
+@export_group("Auto push")
+## The climber pushes on his own. Holding the key still works and is additive
+## in the sense that it overrides a rest, so a player who wants to be involved
+## can be.
+@export var auto_push: bool = true
+## Stop pushing and catch your breath once stamina falls this low.
+##
+## MUST STAY ABOVE slip_danger_ratio (0.18). Below it, micro-slips begin, and
+## an auto-pusher that drives itself into the slip band would spend the whole
+## run dropping the rock. Resting at 0.22 means the automatic climber never
+## causes its own slips - ice and hazards still do.
+@export var auto_rest_ratio: float = 0.22
+## Push again once stamina has come back this far.
+##
+## Not 1.0: waiting for a completely full bar wastes the top of the regen
+## curve and makes the climb visibly stop-start.
+@export var auto_resume_ratio: float = 0.82
 ## Below this ratio of the bar, random micro-slips start.
 @export var slip_danger_ratio: float = 0.18
 ## Chance per second of a micro-slip at zero stamina, before Grip upgrades.
@@ -39,6 +57,9 @@ var _exhausted: bool = false
 var _second_wind_used: bool = false
 ## Seconds left of having lost the rock.
 var _slip_timer: float = 0.0
+## The auto-pusher is catching its breath. Hysteresis state: without it the
+## decision would flip every frame at the threshold.
+var _auto_resting: bool = false
 
 
 func _ready() -> void:
@@ -54,6 +75,7 @@ func reset() -> void:
 	_exhausted = false
 	_second_wind_used = false
 	_slip_timer = 0.0
+	_auto_resting = false
 	EventBus.stamina_changed.emit(_stamina, GameState.stamina_max)
 
 
@@ -73,18 +95,35 @@ func is_exhausted() -> bool:
 	return _exhausted
 
 
-## One step of the push. `wants_push` is the player holding the button.
+## Deliberately catching its breath, as opposed to having collapsed. The HUD
+## tells the player these apart: one is the plan working, the other is not.
+func is_resting() -> bool:
+	return _auto_resting and not _exhausted and _slip_timer <= 0.0
+
+
+## One step of the push. `wants_push` is the player holding the button; the
+## auto-pusher decides on its own on top of that.
 ## Returns the force in newtons to apply along the hill.
 func step(delta: float, wants_push: bool) -> float:
 	if _slip_timer > 0.0:
 		_slip_timer -= delta
 
-	_pushing = wants_push and not _exhausted and _stamina > 0.0 \
+	var wants := wants_push or _auto_decide()
+
+	_pushing = wants and not _exhausted and _stamina > 0.0 \
 		and _slip_timer <= 0.0 and boulder != null
 
 	var force := 0.0
 	if _pushing:
 		force = _push_force()
+
+	# Helpers and a tailwind are not your arms and do not get tired, so they
+	# apply while you rest. This is what makes the game idle rather than a
+	# stop-start sawtooth, and it is what the Helpers tree always said it did:
+	# "the whole point of a mechanical arm is that it does not get tired".
+	# It only stops when the rock is genuinely away from you.
+	if boulder != null and _slip_timer <= 0.0:
+		force += _assist_force()
 
 	_update_stamina(delta)
 
@@ -104,6 +143,7 @@ func step(delta: float, wants_push: bool) -> float:
 func get_push_debug() -> Dictionary:
 	return {
 		"pushing": _pushing,
+		"resting": is_resting(),
 		"exhausted": _exhausted,
 		"slipping": is_slipping(),
 		"stamina_ratio": stamina_ratio(),
@@ -113,23 +153,42 @@ func get_push_debug() -> Dictionary:
 	}
 
 
+## Whether the automatic climber wants to be pushing this frame.
+##
+## Hysteresis, not a threshold: a single cut-off would flip every frame while
+## stamina hovered on it, and the push state signal is edge-triggered, so the
+## HUD and the climber's animation would strobe.
+func _auto_decide() -> bool:
+	if not auto_push:
+		return false
+	# Nothing to push between runs. A held key still gets through, because
+	# that path does not come through here.
+	if not GameState.run_active:
+		return false
+	var ratio := stamina_ratio()
+	if _auto_resting:
+		if ratio >= auto_resume_ratio:
+			_auto_resting = false
+	elif ratio <= auto_rest_ratio:
+		_auto_resting = true
+	return not _auto_resting
+
+
+## Your own arms. Gated by stamina, and therefore by the rest cycle.
 func _push_force() -> float:
 	# Mud robs you of most of the push; ice leaves it alone and takes the
 	# rock's rolling resistance instead.
 	var factor := _force_factor() * _speed_factor() * boulder.surface_push_mult()
 
-	# Your own effort, scaled by Strength and by the Legend bonus.
-	var force := base_push_force * GameState.total_push_mult() * factor
+	# Scaled by Strength and by the Legend bonus.
+	return base_push_force * GameState.total_push_mult() * factor
 
-	# Helpers add raw newtons on top. They are subject to the speed taper -
-	# they cannot outrun the rock either - but NOT to your stamina, because
-	# the whole point of a mechanical arm is that it does not get tired, and
-	# that is what makes the Helpers tree feel different from Strength.
-	force += GameState.helper_push_force * _speed_factor()
 
-	# A tailwind, if the mountain is in a good mood.
-	force += GameState.event_push_bonus * _speed_factor()
-	return force
+## Everything pushing that is not your arms. Subject to the speed taper -
+## nothing can outrun the rock - but not to stamina.
+func _assist_force() -> float:
+	return (GameState.helper_push_force + GameState.event_push_bonus) \
+		* _speed_factor()
 
 
 func _force_factor() -> float:

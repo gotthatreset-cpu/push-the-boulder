@@ -74,6 +74,21 @@ func _ready() -> void:
 		_hint.text = _shop_hint(false)
 		_hint.modulate.a = 0.45
 
+	# The upgrade row owns the bottom of the screen. Built in code because its
+	# cards follow upgrades.json rather than a fixed layout, and added last so
+	# it draws over the vignette.
+	#
+	# Everything that was already pinned to the bottom has to move up by
+	# exactly its height, or the row covers it. UpgradeBar.BAR_HEIGHT is the
+	# one place that number lives.
+	var bar := UpgradeBar.new()
+	bar.name = "UpgradeBar"
+	add_child(bar)
+	for node: Control in [_stamina_bar, _hint]:
+		if node != null:
+			node.offset_top -= UpgradeBar.BAR_HEIGHT
+			node.offset_bottom -= UpgradeBar.BAR_HEIGHT
+
 	_apply_theme()
 
 	if _zone_label != null:
