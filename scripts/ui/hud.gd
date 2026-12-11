@@ -50,6 +50,10 @@ var _hint_checked_at_grit: float = -1.0
 var _shown_to_next_zone: int = -999999
 
 var _toasts: VBoxContainer
+var _upgrade_bar: UpgradeBar
+## Controls pinned to the bottom, with the offsets they had before the
+## upgrade row pushed them up.
+var _bottom_pinned: Array[Dictionary] = []
 var _toast_queue: Array[Dictionary] = []
 var _toast_showing: bool = false
 
@@ -81,13 +85,19 @@ func _ready() -> void:
 	# Everything that was already pinned to the bottom has to move up by
 	# exactly its height, or the row covers it. UpgradeBar.BAR_HEIGHT is the
 	# one place that number lives.
-	var bar := UpgradeBar.new()
-	bar.name = "UpgradeBar"
-	add_child(bar)
+	# The row grows on tall viewports, so the lift is re-applied from the
+	# SAVED originals each time rather than subtracted again - subtracting
+	# repeatedly would walk these two up the screen on every resize.
+	_upgrade_bar = UpgradeBar.new()
+	_upgrade_bar.name = "UpgradeBar"
 	for node: Control in [_stamina_bar, _hint]:
 		if node != null:
-			node.offset_top -= UpgradeBar.BAR_HEIGHT
-			node.offset_bottom -= UpgradeBar.BAR_HEIGHT
+			_bottom_pinned.append({
+				"node": node, "top": node.offset_top, "bottom": node.offset_bottom,
+			})
+	add_child(_upgrade_bar)
+	_upgrade_bar.bar_height_changed.connect(_on_bar_height_changed)
+	_on_bar_height_changed(_upgrade_bar.current_height())
 
 	_apply_theme()
 
@@ -121,6 +131,15 @@ func _ready() -> void:
 
 	_refresh_grit(true)
 	_refresh_best()
+
+
+## Keep whatever is pinned to the bottom clear of the upgrade row.
+func _on_bar_height_changed(height: float) -> void:
+	for entry: Dictionary in _bottom_pinned:
+		var node := entry["node"] as Control
+		if is_instance_valid(node):
+			node.offset_top = float(entry["top"]) - height
+			node.offset_bottom = float(entry["bottom"]) - height
 
 
 func _process(_delta: float) -> void:

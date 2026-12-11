@@ -89,6 +89,13 @@ jobs:
           "$GODOT_BIN" --headless --path . res://scenes/test/validate.tscn >/tmp/v.log 2>/tmp/v.err || true
           tail -4 /tmp/v.log
           grep -q "ALL GOOD" /tmp/v.log || { echo "::error::validate did not pass"; exit 1; }
+          # ALL GOOD does not mean every script loaded. A parse error skips
+          # the checks that needed it and only shows up on stderr.
+          if grep -qE "SCRIPT ERROR|Parse Error" /tmp/v.err; then
+            echo "::error::validate printed a script error to stderr"
+            grep -E "SCRIPT ERROR|Parse Error" -A 4 /tmp/v.err | head -40
+            exit 1
+          fi
 
       - name: Export the Xcode project
         run: |

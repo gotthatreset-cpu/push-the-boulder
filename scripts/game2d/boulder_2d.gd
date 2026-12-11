@@ -26,6 +26,29 @@ extends Node2D
 signal slipped(severity: float)
 signal rolled_back
 
+## The rolling boulder, modelled and rendered in Blender.
+##
+## THESE FOUR MUST MATCH tools/blender/make_boulder.py. The script prints
+## them at the end of a render for exactly that reason. SPRITE_SPAN is its
+## camera's ortho_scale: the width of world, in rock radii, that each tile
+## covers, and getting it wrong silently scales the rock away from its own
+## physics radius.
+const ROLL_SHEET: Texture2D = preload("res://assets/sprites/boulder_roll.png")
+const SHEET_FRAMES := 32
+const SHEET_COLUMNS := 8
+const SHEET_TILE := 256.0
+const SPRITE_SPAN := 2.32 / 2.0
+## Measured from the sheet, not guessed: the mean and peak brightness of its
+## opaque pixels. pack_sheet.py prints both after every render.
+##
+## Modulating a grey render by a body colour MULTIPLIES them, so granite at
+## 0.46 over a 0.556 render came out at 0.26 and the rock read as a black
+## hole. Dividing the colour back out puts the mid-tone where the flat
+## drawing used to be, and the peak is used to stop a pale boulder clipping
+## to white.
+const SHEET_MEAN := 0.556
+const SHEET_PEAK := 0.753
+
 ## Radius in metres. Drives the drawn size and the mass together, so changing
 ## boulder type stays one number.
 @export var radius: float = 1.35: set = _set_radius
@@ -307,6 +330,13 @@ func _sync_transform() -> void:
 
 func _draw() -> void:
 	var r := radius * Slope.PIXELS_PER_METRE
+	if ROLL_SHEET != null:
+		_draw_rendered_rock(r)
+		return
+
+	# Fallback: the flat drawing this started as. Kept because the sprite
+	# sheet is a build artefact and a missing import should cost the look of
+	# the rock, not the game.
 	draw_circle(Vector2.ZERO, r, _body_colour)
 	# A crescent of shade on the down-hill side, so the rock has a lit side.
 	draw_circle(Vector2(r * 0.22, r * 0.20), r * 0.86, _shade_colour)
@@ -319,3 +349,42 @@ func _draw() -> void:
 		draw_circle(at, r * speck.z, _speck_colour)
 	# A rim, which keeps the rock readable against dark ground.
 	draw_arc(Vector2.ZERO, r, 0.0, TAU, 48, _shade_colour.darkened(0.25), r * 0.05)
+
+
+## The Blender-rendered rock, picking the frame that matches the spin.
+##
+## The frames are a real rotation with the light held still, so the lit side
+## stays up the way it should. Rotating a single sprite in 2D would turn the
+## highlight with the rock and read as a spinning picture.
+func _draw_rendered_rock(r: float) -> void:
+	# spin is radians rolled. Frame 0 is zero rotation and the frames advance
+	# clockwise, which is the direction the rock turns going up-hill, so the
+	# index simply follows spin.
+	var frame := wrapi(roundi(spin / TAU * SHEET_FRAMES), 0, SHEET_FRAMES)
+	var source := Rect2(
+		float(frame % SHEET_COLUMNS) * SHEET_TILE,
+		float(frame / SHEET_COLUMNS) * SHEET_TILE,
+		SHEET_TILE, SHEET_TILE
+	)
+	# The render frames a SPRITE_SPAN-wide slice of world for a rock of
+	# radius 1, so the tile has to be drawn that much bigger than the rock
+	# or the stone comes out undersized against its own collision radius.
+	var half := r * SPRITE_SPAN
+	draw_texture_rect_region(
+		ROLL_SHEET, Rect2(-half, -half, half * 2.0, half * 2.0), source,
+		_sprite_tint()
+	)
+
+
+## The body colour, divided back out of the render's own grey so the rock
+## lands at the brightness it is meant to be, and capped so the brightest
+## pixel of the brightest boulder still stops short of pure white.
+func _sprite_tint() -> Color:
+	var brightest := maxf(maxf(_body_colour.r, _body_colour.g), _body_colour.b)
+	var gain := 1.0 / SHEET_MEAN
+	if brightest > 0.0:
+		gain = minf(gain, 1.0 / (SHEET_PEAK * brightest))
+	return Color(
+		_body_colour.r * gain, _body_colour.g * gain, _body_colour.b * gain,
+		_body_colour.a
+	)

@@ -43,7 +43,13 @@ func _ready() -> void:
 	Platform.safe_area_changed.connect(_on_safe_area_changed)
 	EventBus.run_started.connect(_on_run_started)
 	EventBus.run_ended.connect(_on_run_ended)
+	# The upgrade row's height scales with the viewport, and this layout
+	# reserves room for it, so a resize has to re-run it.
+	get_viewport().size_changed.connect(_relayout_soon)
 	_layout()
+	# Again next frame: the row lives on another CanvasLayer and may not be
+	# built yet, in which case the first pass reserved nothing for it.
+	_relayout_soon()
 
 
 func _exit_tree() -> void:
@@ -82,7 +88,11 @@ func _build() -> void:
 
 	_hint = Label.new()
 	_hint.name = "Hint"
-	_hint.text = "hold anywhere to push"
+	# He pushes on his own now, resting when his stamina runs low. Holding
+	# overrides a rest, so it still does something - but telling a player to
+	# hold anywhere to push, when the rock is already moving without them,
+	# reads as the control being broken.
+	_hint.text = "he climbs on his own - hold to push through a rest"
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
@@ -104,6 +114,11 @@ func _on_safe_area_changed(_area: Rect2i) -> void:
 	_layout()
 
 
+## Re-run the layout once the current frame has settled.
+func _relayout_soon() -> void:
+	_layout.call_deferred()
+
+
 ## Place everything inside the safe area.
 ##
 ## The insets are what keep the Grit counter out from under the Dynamic
@@ -115,15 +130,27 @@ func _layout() -> void:
 	var side := tap * BUTTON_SCALE
 	var margin := tap * 0.35
 
+	# The upgrade row owns the bottom of the screen. Without reserving its
+	# height these buttons sit directly on top of the cards - and on a phone
+	# the row is several hundred logical pixels tall, so it is most of them.
+	# Asked for rather than assumed, because the row's height scales with the
+	# viewport.
+	var reserved := 0.0
+	var bar := get_tree().get_first_node_in_group("upgrade_bar") as UpgradeBar
+	if bar != null:
+		reserved = bar.current_height()
+
 	_pressed_visual.position = Vector2(0.0, view.y * PUSH_AREA_TOP)
-	_pressed_visual.size = Vector2(view.x, view.y * (1.0 - PUSH_AREA_TOP))
+	_pressed_visual.size = Vector2(
+		view.x, maxf(view.y * (1.0 - PUSH_AREA_TOP) - reserved, 0.0)
+	)
 
 	_buttons.position = Vector2.ZERO
 	_buttons.size = view
 
 	var left := Platform.inset_left() + margin
 	var right := view.x - Platform.inset_right() - margin
-	var bottom := view.y - Platform.inset_bottom() - margin
+	var bottom := view.y - Platform.inset_bottom() - margin - reserved
 
 	_pause_button.size = Vector2(side, side)
 	_pause_button.position = Vector2(

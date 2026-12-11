@@ -25,6 +25,16 @@ func _ready() -> void:
 	var out: String = args[0] if args.size() > 0 else "shot.png"
 	var frames: int = int(args[1]) if args.size() > 1 else DEFAULT_FRAMES
 	var grit: float = float(args[2]) if args.size() > 2 else -1.0
+	# Godot's own --resolution is ignored here, so the window is resized
+	# directly. The project stretches canvas_items with aspect "expand", so
+	# the LOGICAL viewport changes shape with the window: a portrait window
+	# really does give the UI less width to work with, and that is the only
+	# way to see whether the bottom row survives a phone.
+	if args.size() > 4:
+		var size := Vector2i(int(args[3]), int(args[4]))
+		DisplayServer.window_set_size(size)
+		get_window().size = size
+		await get_tree().process_frame
 
 	var packed := load(WORLD) as PackedScene
 	if packed == null:

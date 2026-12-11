@@ -1277,7 +1277,12 @@ func _test_random_events() -> void:
 			% (GameState.counter_of("rocks_released") - before_released)
 	)
 	if planted != null:
-		_ok(not planted.freeze, "the planted rock really was let go")
+		# `freeze` is a RigidBody3D property and RollingRock2D is a Node2D, so
+		# this read errored, produced null, and `not null` made the check pass
+		# while testing nothing. It survived the 2D port because a vacuous
+		# pass looks exactly like a real one in the summary - only the script
+		# error on stderr gave it away. The 2D flag is `released`.
+		_ok(planted.released, "the planted rock really was let go")
 		_ok(
 			GameState.counter_of("rockslides") >= 1.0,
 			"and the rockslide was counted for its achievement"

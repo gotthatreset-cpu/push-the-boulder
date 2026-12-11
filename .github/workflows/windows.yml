@@ -71,11 +71,29 @@ jobs:
       - name: Run the test suites
         run: |
           set -euo pipefail
-          "$GODOT_BIN" --headless --path . res://scenes/test/validate.tscn \
-            >/tmp/v.log 2>/tmp/v.err || true
-          grep -E "checks, .* failed" /tmp/v.log || true
-          grep -q "ALL GOOD" /tmp/v.log || {
-            echo "::error::validate did not pass"; sed -n '1,60p' /tmp/v.err; exit 1; }
+          for suite in validate playtest; do
+            echo "--- $suite ---"
+            "$GODOT_BIN" --headless --path . "res://scenes/test/$suite.tscn" \
+              >"/tmp/$suite.log" 2>"/tmp/$suite.err" || true
+            grep -E "checks, .* failed" "/tmp/$suite.log" || true
+            grep -q "ALL GOOD" "/tmp/$suite.log" || {
+              echo "::error::$suite did not pass"
+              grep -E "FAILED" "/tmp/$suite.log" | head -20
+              sed -n '1,60p' "/tmp/$suite.err"
+              exit 1
+            }
+
+            # A suite can print ALL GOOD while a script failed to PARSE: the
+            # checks that would have used it are simply skipped, and the only
+            # evidence is on stderr. That has happened repeatedly in this
+            # project, and once it hid a check that passed on a null value
+            # while testing nothing. So stderr is a failure condition.
+            if grep -qE "SCRIPT ERROR|Parse Error" "/tmp/$suite.err"; then
+              echo "::error::$suite printed a script error to stderr"
+              grep -E "SCRIPT ERROR|Parse Error" -A 4 "/tmp/$suite.err" | head -40
+              exit 1
+            fi
+          done
 
       - name: Export
         run: |

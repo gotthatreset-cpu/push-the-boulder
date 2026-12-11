@@ -16,12 +16,24 @@ extends Control
 ## data: five trees today, and a sixth in upgrades.json should not need a
 ## scene edited by hand.
 
+## Emitted whenever the row changes height, so the HUD can keep whatever is
+## pinned above it out of the way.
+signal bar_height_changed(height: float)
+
 ## Left click buys one level. Right click spends down to nothing.
 const CARD_MIN_WIDTH := 132.0
 const CARD_HEIGHT := 70.0
-## How much of the bottom of the screen this takes. The HUD lifts the stamina
-## bar and the shop hint by exactly this, so it lives here and nowhere else.
+## Height at the project's base 900-tall viewport.
 const BAR_HEIGHT := CARD_HEIGHT + 14.0
+## The viewport height these sizes were chosen against.
+const BASE_VIEWPORT_HEIGHT := 900.0
+## Past this the row stops growing. Four times is already a phone held
+## upright; beyond that it would be eating the hill.
+const MAX_SCALE := 4.0
+
+var _scale: float = 1.0
+## (label, font size at scale 1), so rescaling never compounds.
+var _scaled_labels: Array[Dictionary] = []
 
 var _cards: Array[Dictionary] = []
 var _row: HBoxContainer
@@ -43,6 +55,8 @@ func _ready() -> void:
 	# Only the cards take clicks; the gaps between them must not eat a click
 	# meant for the game behind.
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# TouchControls looks this up to keep its own bottom buttons clear.
+	add_to_group("upgrade_bar")
 
 	var panel := PanelContainer.new()
 	panel.name = "Backing"
@@ -67,12 +81,58 @@ func _ready() -> void:
 
 	_build_cards()
 
-	custom_minimum_size = Vector2(0.0, BAR_HEIGHT)
-	offset_top = -BAR_HEIGHT
+	get_viewport().size_changed.connect(_apply_scale)
+	_apply_scale()
 
 	EventBus.upgrade_purchased.connect(_on_purchased)
 	EventBus.stats_recomputed.connect(_refresh_all)
 	_refresh_all()
+
+
+## Grow the row on tall viewports.
+##
+## The project stretches canvas_items with aspect "expand" from a 1600x900
+## base, so a portrait phone does not get a 900-tall logical viewport - it
+## gets a ~3460-tall one. A fixed 84 px row is then 2% of the screen: a
+## sliver about 20 physical pixels high with 3-pixel text, which is neither
+## readable nor tappable. Scaling off the viewport height is what makes the
+## row usable on a phone.
+##
+## The rest of the HUD has the same problem and is NOT fixed here; see
+## docs/2D.md.
+func _apply_scale() -> void:
+	var viewport := get_viewport()
+	if viewport == null:
+		return
+	_scale = clampf(
+		viewport.get_visible_rect().size.y / BASE_VIEWPORT_HEIGHT,
+		1.0, MAX_SCALE
+	)
+
+	var height := BAR_HEIGHT * _scale
+	custom_minimum_size = Vector2(0.0, height)
+	offset_top = -height
+	offset_bottom = 0.0
+
+	for entry: Dictionary in _scaled_labels:
+		var label := entry["label"] as Label
+		if is_instance_valid(label):
+			label.add_theme_font_size_override(
+				"font_size", maxi(1, roundi(float(entry["size"]) * _scale))
+			)
+	for card: Dictionary in _cards:
+		var button := card["button"] as Button
+		if is_instance_valid(button):
+			button.custom_minimum_size = Vector2(
+				CARD_MIN_WIDTH, CARD_HEIGHT * _scale
+			)
+
+	bar_height_changed.emit(height)
+
+
+## The row's height right now, which is not BAR_HEIGHT on a tall screen.
+func current_height() -> float:
+	return BAR_HEIGHT * _scale
 
 
 func _exit_tree() -> void:
@@ -134,6 +194,13 @@ func _build_cards() -> void:
 		cost_label.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL)
 		cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		column.add_child(cost_label)
+
+		# Remember each label with the size it was given, so _apply_scale can
+		# recompute from the base every time instead of multiplying what is
+		# already there and compounding on every resize.
+		_scaled_labels.append({"label": tree_label, "size": UiTheme.FONT_SMALL - 2})
+		_scaled_labels.append({"label": name_label, "size": UiTheme.FONT_SMALL})
+		_scaled_labels.append({"label": cost_label, "size": UiTheme.FONT_SMALL})
 
 		var card := {
 			"tree_id": tree_id,
