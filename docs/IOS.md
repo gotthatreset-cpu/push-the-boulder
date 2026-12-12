@@ -272,3 +272,39 @@ the safe-area insets are zero.
 - **Getting a 34 MB IPA to a phone** needs a download link, not a chat
   attachment. The GitHub run artifact needs a logged-in GitHub session; a
   GitHub Release asset on a public repo does not.
+
+## The build that said ARCHIVE FAILED and was green anyway
+
+Every iOS run from `aefcffb` onward produced a working IPA and a log that
+read like a failed build:
+
+```
+error: PushTheBoulder has conflicting provisioning settings
+** ARCHIVE FAILED **
+ERROR: Project export for preset "iOS" failed.
+```
+
+Both halves of that are true at once, which is what made it confusing.
+
+Godot on macOS does not only *write* the Xcode project — it runs `xcodebuild`
+on it as the last step of the export. That archive cannot work here: there is
+no signing material, and the project Godot generates asks for automatic
+signing **and** names a team, which Xcode rejects outright. So Godot reported
+the export as failed. But the Xcode project had already been written before
+it tried, and the workflow's next step built that project itself with
+`CODE_SIGNING_ALLOWED=NO` and packaged a real IPA.
+
+The workflow hid the difference with `|| true`, on the reasoning that the
+only thing that mattered was whether the `.xcodeproj` existed. That reasoning
+is defensible and the outcome was correct — and it still meant a step that
+failed reported success, which makes the whole run's green tick worth less.
+
+Fixed properly by setting `application/export_project_only=true` in
+`export_presets.cfg`, so Godot returns the moment the project is on disk and
+never attempts the archive. Godot's own progress line is the proof it took
+effect: `Exporting for iOS (5 steps)` becomes `Exporting for iOS (Project
+Files Only) (2 steps)`.
+
+The `|| true` is gone, and the step now also fails if Godot's log contains an
+export failure — because Godot reports some problems through its log rather
+than its exit code, which is how this one stayed hidden.

@@ -101,14 +101,29 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/ios
-          # Godot on macOS can run xcodebuild itself, but only with signing
-          # material. Without it the run stops after writing the Xcode
-          # project, which is what the next step needs, so a non-zero exit
-          # here is not necessarily a failure - the check is whether the
-          # .xcodeproj exists.
-          "$GODOT_BIN" --headless --path . --export-release "iOS"             "$PWD/build/ios/PushTheBoulder.ipa" >/tmp/e.out 2>/tmp/e.err || true
+          # No `|| true` here any more, and that is the point of this step.
+          #
+          # It used to swallow a non-zero exit, because Godot on macOS goes
+          # on to archive the project it just wrote, and that archive dies on
+          # "conflicting provisioning settings" with no signing material.
+          # The Xcode project was already on disk by then, so the build and
+          # the IPA were fine - but the log was full of ARCHIVE FAILED and
+          # the step still said success. A green tick over a failed command
+          # is worse than a red one.
+          #
+          # export_presets.cfg now sets application/export_project_only, so
+          # Godot stops once the project is written and there is nothing
+          # left to swallow.
+          "$GODOT_BIN" --headless --path . --export-release "iOS" \
+            "$PWD/build/ios/PushTheBoulder.ipa" >/tmp/e.out 2>/tmp/e.err
           echo "===== stderr ====="; cat /tmp/e.err
-          echo "===== stdout tail ====="; tail -20 /tmp/e.out
+          # Godot reports export problems through its log as well as its exit
+          # code, so check both.
+          if grep -qE "ARCHIVE FAILED|\.ipa export failed|Project export for preset .* failed" \
+              /tmp/e.err /tmp/e.out; then
+            echo "::error::the iOS export reported a failure - see the log above"
+            exit 1
+          fi
           echo "===== produced ====="; find build/ios -maxdepth 1 | head -20
 
       - name: Build the app, unsigned
