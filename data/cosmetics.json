@@ -12,10 +12,7 @@
 		"slot    'gloves' changes the hands you spend the whole game looking at;",
 		"        'trail' changes the dust the boulder throws up.",
 		"cost    in Stardust. The free default in each slot costs 0 and is owned",
-		"        from the start.",
-		"",
-		"Gloves also feed ViewmodelArms.apply_gear(), which was left as a hook",
-		"in Stage 1 for exactly this."
+		"        from the start."
 	],
 
 	"slots": [

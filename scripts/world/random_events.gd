@@ -169,7 +169,11 @@ func _pick() -> Dictionary:
 	var total := 0.0
 	for event: Dictionary in EVENTS:
 		var id := String(event["id"])
-		if (id == "falling_star" or id == "rockslide") and _slope == null:
+		if id == "falling_star" and _slope == null:
+			continue
+		# Announcing that the whole slope has let go, over a meadow with no
+		# loose rock on it, is worse than no event.
+		if id == "rockslide" and _loose_rocks_above().is_empty():
 			continue
 		candidates.append(event)
 		total += float(event["weight"])
@@ -252,17 +256,24 @@ func _falling_star() -> void:
 	EventBus.screen_flash_requested.emit(Color(0.86, 0.82, 1.0, 0.2), 0.5)
 
 
-## Every loose rock in the loaded chunks above you, let go at once.
-func _rockslide() -> void:
+## Loose rocks up the hill from the boulder that have not let go yet.
+func _loose_rocks_above() -> Array[RollingRock2D]:
+	var found: Array[RollingRock2D] = []
 	if _boulder == null or _slope == null:
-		return
+		return found
+	for node: Node in get_tree().get_nodes_in_group("rolling_rock"):
+		var rock := node as RollingRock2D
+		if rock != null and not rock.released \
+				and rock.distance >= _boulder.distance:
+			found.append(rock)
+	return found
+
+
+## All of them, let go at once.
+func _rockslide() -> void:
 	var released := 0
-	var here := _boulder.distance
-	for rock: Node in get_tree().get_nodes_in_group("rolling_rock"):
-		var body := rock as RollingRock2D
-		if body == null or body.distance < here:
-			continue
-		body.release()
+	for rock: RollingRock2D in _loose_rocks_above():
+		rock.release()
 		released += 1
 
 	GameState.bump("rocks_released", float(released))

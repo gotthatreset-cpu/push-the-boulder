@@ -56,6 +56,14 @@ const SHEET_PEAK := 0.753
 @export var base_mass: float = 900.0
 ## Rolling resistance. Velocity-proportional, in newtons per metre/second.
 @export var roll_damp: float = 0.25
+## How well this kind of rock holds the slope while it is only being braced,
+## relative to Granite. The catalogue's `friction`.
+##
+## It used to reach the rock only through roll_damp, where a third more or less
+## is worth about ten newtons out of two and a half thousand. Marble, "polished
+## so smooth that it gives up ground the moment you stop", gave up exactly as
+## much as Granite, and so was lighter, better paid and free.
+@export var slope_grip: float = 1.0
 
 ## How much of gravity the climber holds off while their hands are on the
 ## rock but they are not actively pushing.
@@ -86,6 +94,9 @@ const BRACE_FRACTION := 0.72
 ## 12.0 is the value the 3D build used (physics/3d/default_gravity), and the
 ## whole upgrade economy was balanced against it.
 const GRAVITY := 12.0
+
+## Reaching the foot of the hill faster than this, in m/s, is heard.
+const HARD_LANDING := 2.0
 
 ## Surfaces the rock can be on, matching the 3D version exactly.
 ##   friction  scales rolling resistance
@@ -122,10 +133,17 @@ var braced: bool = false
 var _high_water: float = 0.0
 var _rolled_back_fired: bool = false
 
+## Light the rock gives off, with the strength in alpha. Clear for plain stone.
+var glow := Color(0.0, 0.0, 0.0, 0.0): set = _set_glow
+
 var _body_colour := Color(0.47, 0.45, 0.43)
 var _shade_colour := Color(0.33, 0.31, 0.30)
 var _speck_colour := Color(0.58, 0.56, 0.53)
 var _specks: Array[Vector3] = []
+
+## How far the glow reaches, in rock radii.
+const GLOW_REACH := 1.75
+static var _glow_image: GradientTexture2D = null
 
 
 func _ready() -> void:
@@ -170,6 +188,11 @@ func set_colours(body: Color, shade: Color, speck: Color) -> void:
 	_body_colour = body
 	_shade_colour = shade
 	_speck_colour = speck
+	queue_redraw()
+
+
+func _set_glow(value: Color) -> void:
+	glow = value
 	queue_redraw()
 
 
@@ -223,9 +246,10 @@ func exit_surface(name: String) -> void:
 ## any time, not merely after a physics step - a test that asks "is the rock
 ## light in space?" should not have to run the simulation first.
 func gravity_at_altitude() -> float:
-	gravity_scale = ZoneManager.gravity_scale_at_height(
-		GameState.run_start_altitude
-	)
+	# altitude(), not run_start_altitude: that is where the run BEGAN, so a
+	# rock pushed up out of the weather into space stayed at full weight until
+	# the next run.
+	gravity_scale = ZoneManager.gravity_scale_at_height(GameState.altitude())
 	return gravity_scale
 
 
@@ -263,8 +287,7 @@ func step(delta: float, push_force: float) -> void:
 	var surface_data: Dictionary = SURFACES.get(surface(), SURFACES["rock"])
 
 	# Gravity along the hill, which is what you are actually fighting.
-	var g := GRAVITY \
-		* ZoneManager.gravity_scale_at_height(GameState.run_start_altitude)
+	var g := GRAVITY * gravity_at_altitude()
 	var gravity_force := -mass * g * sin(incline)
 
 	# Rolling resistance, always opposing motion.
@@ -275,7 +298,7 @@ func step(delta: float, push_force: float) -> void:
 	# The brace only ever resists SLIDING BACK: it cannot help you climb.
 	var brace_force := 0.0
 	if braced and velocity <= 0.0:
-		brace_force = -gravity_force * GameState.brace_fraction
+		brace_force = -gravity_force * brace_share()
 
 	var acceleration := (
 		push_force + gravity_force + damp_force + brace_force + external_force
@@ -286,6 +309,8 @@ func step(delta: float, push_force: float) -> void:
 
 	if distance < 0.0:
 		distance = 0.0
+		if velocity < -HARD_LANDING:
+			EventBus.boulder_impact.emit(-velocity, position)
 		velocity = maxf(velocity, 0.0)
 
 	# Spin follows the distance rolled, so the rock never looks like it is
@@ -294,6 +319,24 @@ func step(delta: float, push_force: float) -> void:
 
 	_track_rollback()
 	_sync_transform()
+
+
+## Share of gravity the climber's brace holds off with THIS rock: what gets
+## past it is divided by the rock's grip. Scaling the part that is lost, not
+## the part that is held, keeps it meaningful at every Topspin level and can
+## never hold a rock still for free.
+func brace_share() -> float:
+	return 1.0 - (1.0 - GameState.brace_fraction) / maxf(slope_grip, 0.1)
+
+
+## Something loose has hit the rock. Momentum is shared out, so the same stone
+## that checks Crystal hardly troubles the Meteorite.
+func struck_by(other_mass: float, other_velocity: float) -> void:
+	var closing := velocity - other_velocity
+	if closing <= 0.0:
+		return
+	velocity -= closing * other_mass / (mass + other_mass)
+	EventBus.boulder_impact.emit(closing, position)
 
 
 ## Fire `rolled_back` once per run when the rock loses more ground than the
@@ -332,6 +375,12 @@ func _sync_transform() -> void:
 
 func _draw() -> void:
 	var r := radius * Slope.PIXELS_PER_METRE
+	if glow.a > 0.0:
+		var reach := r * GLOW_REACH
+		draw_texture_rect(
+			_glow_texture(), Rect2(-reach, -reach, reach * 2.0, reach * 2.0),
+			false, glow
+		)
 	if ROLL_SHEET != null:
 		_draw_rendered_rock(r)
 		return
@@ -351,6 +400,22 @@ func _draw() -> void:
 		draw_circle(at, r * speck.z, _speck_colour)
 	# A rim, which keeps the rock readable against dark ground.
 	draw_arc(Vector2.ZERO, r, 0.0, TAU, 48, _shade_colour.darkened(0.25), r * 0.05)
+
+
+## A soft round falloff, made once and shared. Drawn behind the stone, so only
+## the halo past its edge is seen.
+static func _glow_texture() -> Texture2D:
+	if _glow_image == null:
+		_glow_image = GradientTexture2D.new()
+		_glow_image.width = 128
+		_glow_image.height = 128
+		_glow_image.fill = GradientTexture2D.FILL_RADIAL
+		_glow_image.fill_from = Vector2(0.5, 0.5)
+		_glow_image.fill_to = Vector2(1.0, 0.5)
+		_glow_image.gradient = Gradient.new()
+		_glow_image.gradient.set_color(0, Color.WHITE)
+		_glow_image.gradient.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
+	return _glow_image
 
 
 ## The Blender-rendered rock, picking the frame that matches the spin.

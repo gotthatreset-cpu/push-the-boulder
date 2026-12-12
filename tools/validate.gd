@@ -922,6 +922,50 @@ func _check_zone_data() -> void:
 	_ok(has_lightning, "a zone has lightning")
 	_ok(has_low_gravity, "a zone has low gravity")
 
+	# The weather each zone asks for is the weather that falls.
+	var sky_water := WeatherView.new()
+	add_child(sky_water)
+	var dry: Array[String] = []
+	for i: int in ZoneManager.zone_count():
+		var asked := ZoneManager.zone(i)["weather"] as Dictionary
+		sky_water.set_weather(String(asked["kind"]), float(asked["intensity"]))
+		for _i in 400:
+			sky_water._process(1.0 / 60.0)
+		var wanted_any := float(asked["intensity"]) > 0.0
+		if sky_water.kind != String(asked["kind"]) \
+				or (sky_water.drop_count() > 0) != wanted_any:
+			dry.append(ZoneManager.zone_name(i))
+	sky_water.free()
+	_ok(dry.is_empty(), "every zone has the weather it asks for (%s)" % ", ".join(dry))
+
+	# A signal somebody waits for and nobody sends is a dead feature. The
+	# boulder's landing sound was one for the whole life of the 2D game.
+	var unsent: Array[String] = []
+	var code := _all_game_code()
+	for found: Dictionary in EventBus.get_signal_list():
+		var signal_name := String(found["name"])
+		if code.contains("EventBus.%s.connect" % signal_name) \
+				and not code.contains("EventBus.%s.emit" % signal_name):
+			unsent.append(signal_name)
+	_ok(
+		unsent.is_empty(),
+		"every signal something listens for is sent (%s)" % ", ".join(unsent)
+	)
+
+
+## The text of every game script, for checks about who uses what.
+func _all_game_code() -> String:
+	var text := ""
+	var folders: Array[String] = ["res://autoload", "res://scripts"]
+	while not folders.is_empty():
+		var folder: String = folders.pop_back()
+		for sub: String in DirAccess.get_directories_at(folder):
+			folders.append(folder.path_join(sub))
+		for file: String in DirAccess.get_files_at(folder):
+			if file.ends_with(".gd"):
+				text += FileAccess.get_file_as_string(folder.path_join(file))
+	return text
+
 
 func _check_zone_lookup() -> void:
 	# Exactly at a boundary you are in the NEW zone, not the old one.
@@ -1061,6 +1105,39 @@ func _check_boulders() -> void:
 	_ok(
 		freebies.is_empty(),
 		"no boulder is strictly better than Granite (%s)" % ", ".join(freebies)
+	)
+
+	# And the trade has to be FELT, not only written in the file. Friction was
+	# a number in the shop that changed the climb by ten newtons.
+	var rolled: Dictionary = {}
+	var hill := Slope.new()
+	add_child(hill)
+	for id: String in ["granite", "marble", "gold"]:
+		var rock := Boulder2D.new()
+		add_child(rock)
+		rock.setup(hill)
+		var picked := GameState.boulder_id
+		GameState.boulder_id = id
+		BoulderCatalog.apply_to(rock)
+		GameState.boulder_id = picked
+		rock.place_at(60.0)
+		rock.braced = true
+		for _i in 120:
+			rock.step(1.0 / 60.0, 0.0)
+		rolled[id] = 60.0 - rock.distance
+		rock.free()
+	hill.free()
+	_ok(
+		float(rolled["marble"]) > float(rolled["granite"]) * 1.2
+			and float(rolled["gold"]) < float(rolled["granite"]) * 0.97,
+		"Marble slides back more than Granite while he rests, Gold less (%.2f / %.2f / %.2f m)"
+			% [rolled["marble"], rolled["granite"], rolled["gold"]]
+	)
+	_ok(
+		BoulderCatalog.glow_colour("crystal").a > 0.0
+			and BoulderCatalog.glow_colour("meteorite").a > 0.0
+			and is_zero_approx(BoulderCatalog.glow_colour("granite").a),
+		"Crystal and the Meteorite glow, and Granite does not"
 	)
 
 	# Heavier rocks must pay more, or nobody would ever pick one up.

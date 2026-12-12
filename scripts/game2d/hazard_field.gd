@@ -20,6 +20,9 @@ extends Node2D
 @export var world_seed: int = 12345
 ## Metres either side of the boulder kept live.
 @export var span: float = 90.0
+## A loose rock lets go when the boulder gets this close below it, in metres.
+## About three seconds of warning.
+@export var rock_trigger: float = 14.0
 
 var slope: Slope = null
 
@@ -173,13 +176,18 @@ func update(boulder: Boulder2D) -> void:
 	_retire(_caches, first, last)
 
 	for node: Variant in _caches.values():
-		var cache := node as StardustCache2D
-		if cache != null and is_instance_valid(cache):
+		# Valid BEFORE cast: a collected cache or a spent rock has freed itself,
+		# and casting a freed object is an error in its own right.
+		if is_instance_valid(node):
+			var cache := node as StardustCache2D
 			cache.check(boulder.distance, boulder.radius)
 	for node: Variant in _rocks.values():
-		var rock := node as RollingRock2D
-		if rock != null and is_instance_valid(rock):
-			rock.check(boulder.distance, boulder.radius)
+		if is_instance_valid(node):
+			var rock := node as RollingRock2D
+			var above := rock.distance - boulder.distance
+			if not rock.released and above > 0.0 and above < rock_trigger:
+				rock.release()
+			rock.check(boulder)
 
 
 func _ensure_segment(index: int) -> void:
@@ -210,9 +218,9 @@ func _retire(store: Dictionary, first: int, last: int) -> void:
 		var i := int(index)
 		if i >= first and i <= last:
 			continue
-		var node := store[index] as Node
-		if node != null and is_instance_valid(node):
-			node.queue_free()
+		var node: Variant = store[index]
+		if is_instance_valid(node):
+			(node as Node).queue_free()
 		store.erase(index)
 
 
@@ -220,8 +228,7 @@ func _retire(store: Dictionary, first: int, last: int) -> void:
 func clear_all() -> void:
 	for store: Dictionary in [_rocks, _caches]:
 		for node: Variant in store.values():
-			var n := node as Node
-			if n != null and is_instance_valid(n):
-				n.queue_free()
+			if is_instance_valid(node):
+				(node as Node).queue_free()
 		store.clear()
 	_active_surfaces.clear()

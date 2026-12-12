@@ -57,17 +57,39 @@ func _physics_process(delta: float) -> void:
 	_sync()
 
 
-## Has it reached the rock, or the person behind it?
-func check(target_distance: float, target_radius: float) -> void:
+## Kilograms, at the boulder's own density: the same stone, less of it.
+func mass() -> float:
+	return 900.0 * pow(radius / 1.35, 3.0)
+
+
+## Has it reached the boulder? If so, hit it.
+func check(boulder: Boulder2D) -> void:
 	if spent or not released:
 		return
-	if absf(distance - target_distance) > radius + target_radius:
+	if absf(distance - boulder.distance) > radius + boulder.radius:
 		return
 	spent = true
+	boulder.struck_by(mass(), velocity)
 	struck.emit()
 	EventBus.hazard_triggered.emit("rolling_rock", position)
 	EventBus.camera_shake_requested.emit(0.45)
-	queue_free()
+	_bounce_away()
+
+
+## Glance off, up and over the boulder, rather than blinking out of existence.
+func _bounce_away() -> void:
+	remove_from_group("rolling_rock")
+	var from := position
+	var fly := create_tween()
+	fly.tween_method(
+		func(t: float) -> void:
+			position = from + Vector2(-70.0 * t, -190.0 * t + 260.0 * t * t)
+			_spin -= 0.12
+			modulate.a = 1.0 - t * t
+			queue_redraw(),
+		0.0, 1.0, 0.8
+	)
+	fly.tween_callback(queue_free)
 
 
 func _sync() -> void:

@@ -65,6 +65,7 @@ signal run_summary(peak_height: float, grit_earned: float)
 var slope: Slope
 var terrain: TerrainView
 var sky: SkyView
+var weather: WeatherView
 var boulder: Boulder2D
 var climber: Climber
 var pusher: Pusher
@@ -128,6 +129,15 @@ func _ready() -> void:
 	pusher.name = "Pusher"
 	pusher.boulder = boulder
 	add_child(pusher)
+
+	# In front of the hill, behind the HUD, which sits on layer 1 and up.
+	var weather_layer := CanvasLayer.new()
+	weather_layer.name = "WeatherLayer"
+	weather_layer.layer = 0
+	add_child(weather_layer)
+	weather = WeatherView.new()
+	weather.name = "Weather"
+	weather_layer.add_child(weather)
 
 	camera = Camera2D.new()
 	camera.name = "Camera"
@@ -329,6 +339,8 @@ func _update_sky() -> void:
 	# like being high up.
 	sky.altitude_fraction = clampf(GameState.altitude() / 3000.0, 0.0, 1.0)
 	sky.queue_redraw()
+	weather.view_size = sky.view_size
+	weather.camera_at = _camera_at * camera.zoom.x
 
 
 func _on_shake(trauma: float) -> void:
@@ -399,6 +411,11 @@ func _apply_zone_palette(index: int) -> void:
 	sky.ridges_visible = id not in ["clouds", "space"]
 	sky.clouds_visible = id != "space"
 	sky.stars_visible = id in ["storm", "clouds", "space"]
+	var falling := zone.get("weather", {}) as Dictionary
+	weather.set_weather(
+		String(falling.get("kind", "none")),
+		float(falling.get("intensity", 0.0))
+	)
 	sky.queue_redraw()
 
 

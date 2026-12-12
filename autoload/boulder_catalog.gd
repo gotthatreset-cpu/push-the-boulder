@@ -176,10 +176,12 @@ func apply_to(boulder: Boulder2D) -> void:
 		return
 	boulder.base_mass = float(data["mass"])
 	boulder.roll_damp = float(data["friction"]) * 0.25
+	boulder.slope_grip = float(data["friction"])
 	# Setting radius re-derives the drawn size and the mass together.
 	boulder.radius = float(data["radius"])
 	var body := body_colour(String(data["id"]))
 	boulder.set_colours(body, body.darkened(0.30), body.lightened(0.22))
+	boulder.glow = glow_colour(String(data["id"]))
 
 
 ## The colour a boulder is drawn in, from the catalogue data.
@@ -194,6 +196,22 @@ func body_colour(id: String) -> Color:
 	if hex.is_valid_html_color():
 		return Color(hex)
 	return Color(0.47, 0.45, 0.43)
+
+
+## The light a boulder gives off, strength in alpha. Most give off none.
+##
+## The file's colours were written for a 3D material, where they were ADDED to
+## a lit surface and so had to be dark. A halo is drawn over the sky instead,
+## so the hue is kept and the brightness is not.
+func glow_colour(id: String) -> Color:
+	var data := definition(id)
+	var hex := String(data.get("emission", ""))
+	if not hex.is_valid_html_color():
+		return Color(0.0, 0.0, 0.0, 0.0)
+	var lit := Color(hex)
+	lit.v = 1.0
+	lit.a = clampf(float(data.get("emission_energy", 0.0)) * 2.0, 0.0, 1.0)
+	return lit
 
 
 ## True when `id` is at least as good as Granite at everything - which would

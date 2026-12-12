@@ -576,7 +576,10 @@ func _test_ground_is_always_there() -> void:
 	var worst := 0.0
 	for step in 12:
 		_boulder.distance = started + step * 15.0
-		await _wait_frames(3)
+		# Both kinds: the focus moves on a physics frame, the drawing on the
+		# next drawn one, and headless the second can lap the first.
+		await _wait_physics(2)
+		await _wait_frames(2)
 		worst = maxf(worst, absf(terrain.drawn_at - _boulder.distance))
 	_ok(
 		worst < terrain.span_behind * 0.5,
@@ -731,6 +734,58 @@ func _test_rolling_rock_releases() -> void:
 	if is_instance_valid(rock):
 		rock.queue_free()
 
+	# What it does when it arrives. It used to make a thump and vanish, and
+	# the boulder never noticed.
+	var heard := [0]
+	var on_impact := func(_speed: float, _at: Vector2) -> void: heard[0] += 1
+	EventBus.boulder_impact.connect(on_impact)
+	_boulder.velocity = 0.5
+	var hitter := RollingRock2D.make(_boulder.distance + 0.5, 0.5)
+	_world.add_child(hitter)
+	hitter.place(_world.slope)
+	hitter.released = true
+	hitter.velocity = -6.0
+	hitter.check(_boulder)
+	var lost := 0.5 - _boulder.velocity
+	_ok(
+		lost > 0.1 and lost < 0.6,
+		"being hit by one checks the boulder, and does not end the run (-%.2f m/s)"
+			% lost
+	)
+	_ok(heard[0] == 1, "and the hit is heard (%d)" % heard[0])
+	hitter.check(_boulder)
+	_ok(heard[0] == 1, "once")
+	EventBus.boulder_impact.disconnect(on_impact)
+
+	# The hill's own rocks let go by themselves as the boulder comes up.
+	var placed := -1
+	for i in range(200, 4000):
+		for h: Dictionary in _world.hazards.hazards_for_segment(i):
+			if String(h["kind"]) == "rolling_rock" and placed < 0:
+				placed = i
+				_boulder.distance = float(h["at"]) - _world.hazards.rock_trigger - 6.0
+		if placed >= 0:
+			break
+	_ok(placed >= 0, "the mountain has loose rocks on it (segment %d)" % placed)
+	_world.hazards.update(_boulder)
+	var own := _world.hazards._rocks.get(placed) as RollingRock2D
+	_ok(own != null and not own.released, "one far off is still sitting there")
+	_boulder.distance += 8.0
+	_world.hazards.update(_boulder)
+	_ok(own != null and own.released, "and lets go as the boulder gets near")
+	# Run it to the end and past it: a spent rock frees itself while the field
+	# still has it on its books.
+	_boulder.freeze(true)
+	for _i in 600:
+		await _wait_physics(1)
+		if not is_instance_valid(own):
+			break
+	_ok(not is_instance_valid(own), "it arrives and is gone")
+	await _wait_physics(5)
+	_boulder.freeze(false)
+	_restart()
+	await _wait_physics(5)
+
 
 func _test_low_gravity() -> void:
 	print("\n-- hazards: low gravity --")
@@ -759,6 +814,19 @@ func _test_low_gravity() -> void:
 		ZoneManager.zone_name(ZoneManager.current_index) == "Space Ascent",
 		"and the zone agrees (%s)" % ZoneManager.zone_name(ZoneManager.current_index)
 	)
+
+	# Climbing INTO space counts too, not only starting a run there.
+	GameState.run_start_altitude = space_start - 60.0
+	var was_height := GameState.current_height
+	GameState.current_height = 0.0
+	var below := _boulder.gravity_at_altitude()
+	GameState.current_height = 160.0
+	_ok(
+		_boulder.gravity_at_altitude() < below - 0.2,
+		"the boulder gets lighter on the way up into it (%.2f -> %.2f)"
+			% [below, _boulder.gravity_at_altitude()]
+	)
+	GameState.current_height = was_height
 
 	# Setting run_start_altitude and then restarting does not put the rock at
 	# the bottom: begin_run() overwrites it from the SELECTED CAMP. This only
@@ -812,6 +880,10 @@ func _test_high_altitude_run() -> void:
 	_ok(
 		ZoneManager.current_index >= 3,
 		"and in an upper zone (%s)" % ZoneManager.zone_name(ZoneManager.current_index)
+	)
+	_ok(
+		_world.weather._wanted_kind == "snow",
+		"where it is snowing (%s)" % _world.weather._wanted_kind
 	)
 	_ok(
 		_world.slope.segment_count() > 0,
@@ -1287,6 +1359,10 @@ func _test_random_events() -> void:
 	planted.place(_world.slope)
 	await _wait_physics(2)
 
+	_ok(
+		events._loose_rocks_above().has(planted),
+		"a rockslide can be picked when there is loose rock above"
+	)
 	var before_released := GameState.counter_of("rocks_released")
 	events._fire(rockslide)
 	await _wait_physics(4)
@@ -1307,6 +1383,11 @@ func _test_random_events() -> void:
 			"and the rockslide was counted for its achievement"
 		)
 		planted.queue_free()
+	var slides := 0
+	for _i in 200:
+		if String(events._pick()["id"]) == "rockslide":
+			slides += 1
+	_ok(slides == 0, "and never when there is none (%d in 200)" % slides)
 
 	EventBus.random_event_started.disconnect(on_start)
 	print("   fired: %s" % ", ".join(started))
