@@ -96,7 +96,9 @@ var push_force_mult: float = 1.0
 ## Scales how low stamina has to fall before the hands start to slip. Lower is
 ## better, and the climber pushes on for longer before he rests.
 var slip_danger_mult: float = 1.0
-var push_height_bias: float = 0.22
+## Share of gravity held off while the hands are on the rock but not pushing.
+## Boulder2D.BRACE_FRACTION says why there is one at all.
+var brace_fraction: float = Boulder2D.BRACE_FRACTION
 var stamina_max: float = 100.0
 var stamina_drain_mult: float = 1.0
 var stamina_regen_mult: float = 1.0
@@ -107,7 +109,6 @@ var slip_severity_mult: float = 1.0
 var rollback_limit: float = 4.5
 var reach: float = 1.15
 var push_walk_speed: float = 1.5
-var walk_speed: float = 4.0
 var grit_mult: float = 1.0
 var milestone_grit_mult: float = 1.0
 var helper_push_force: float = 0.0

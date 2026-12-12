@@ -70,6 +70,8 @@ const SHEET_PEAK := 0.753
 ## Braced, the rock creeps back while you catch your breath and only truly
 ## runs away when you slip or your stamina goes - which is the moment the
 ## whole game is about.
+##
+## The starting value; Topspin raises GameState.brace_fraction from it.
 const BRACE_FRACTION := 0.72
 
 ## Metres per second squared, DELIBERATELY NOT the project's 2D gravity
@@ -273,7 +275,7 @@ func step(delta: float, push_force: float) -> void:
 	# The brace only ever resists SLIDING BACK: it cannot help you climb.
 	var brace_force := 0.0
 	if braced and velocity <= 0.0:
-		brace_force = -gravity_force * BRACE_FRACTION
+		brace_force = -gravity_force * GameState.brace_fraction
 
 	var acceleration := (
 		push_force + gravity_force + damp_force + brace_force + external_force

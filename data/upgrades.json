@@ -101,11 +101,11 @@
 			"id": "str_topspin",
 			"tree": "strength",
 			"name": "Topspin",
-			"desc": "Push high on the rock so it rolls instead of skidding.",
+			"desc": "Lean in high while you rest, and the rock gives back less ground.",
 			"max_level": 6,
 			"base_cost": 140,
 			"unlock": { "best_height": 25 },
-			"effects": [{ "stat": "push_height_bias", "op": "add", "value": 0.025 }]
+			"effects": [{ "stat": "brace_fraction", "op": "add", "value": 0.03 }]
 		},
 		{
 			"id": "str_back",
@@ -457,11 +457,11 @@
 			"id": "gear_strides",
 			"tree": "gear",
 			"name": "Long Strides",
-			"desc": "Cover the ground between slips faster.",
+			"desc": "Longer steps, and a rock that has to keep up with them.",
 			"max_level": 8,
 			"base_cost": 300,
 			"unlock": { "best_height": 40 },
-			"effects": [{ "stat": "walk_speed", "op": "add", "value": 0.22 }]
+			"effects": [{ "stat": "push_walk_speed", "op": "add", "value": 0.05 }]
 		},
 		{
 			"id": "gear_cleats",
@@ -531,7 +531,7 @@
 			"unlock": { "best_height": 1400 },
 			"effects": [
 				{ "stat": "push_force_mult", "op": "mult", "value": 1.05 },
-				{ "stat": "walk_speed", "op": "add", "value": 0.3 }
+				{ "stat": "push_walk_speed", "op": "add", "value": 0.06 }
 			]
 		},
 		{

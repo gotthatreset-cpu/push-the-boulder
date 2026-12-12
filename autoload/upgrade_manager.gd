@@ -25,7 +25,7 @@ const DATA_PATH := "res://data/upgrades.json"
 const STAT_NAMES: Array[String] = [
 	"push_force_mult",
 	"slip_danger_mult",
-	"push_height_bias",
+	"brace_fraction",
 	"stamina_max",
 	"stamina_drain_mult",
 	"stamina_regen_mult",
@@ -36,7 +36,6 @@ const STAT_NAMES: Array[String] = [
 	"rollback_limit",
 	"reach",
 	"push_walk_speed",
-	"walk_speed",
 	"grit_mult",
 	"milestone_grit_mult",
 	"helper_push_force",
@@ -48,7 +47,8 @@ const STAT_NAMES: Array[String] = [
 ## feel of the game long before they broke the maths (a 5 m reach would have you
 ## pushing the rock from across the path).
 const STAT_CLAMPS: Dictionary = {
-	"push_height_bias": Vector2(0.0, 0.45),
+	# Never all of it: a rock that does not creep back is not a threat.
+	"brace_fraction": Vector2(0.0, 0.92),
 	"regain_grip_at": Vector2(0.05, 1.0),
 	"second_wind_chance": Vector2(0.0, 0.8),
 	"slip_resistance": Vector2(0.0, 0.9),
@@ -57,7 +57,6 @@ const STAT_CLAMPS: Dictionary = {
 	"stamina_drain_mult": Vector2(0.2, 2.0),
 	"reach": Vector2(0.8, 1.9),
 	"push_walk_speed": Vector2(0.5, 6.0),
-	"walk_speed": Vector2(1.0, 12.0),
 	# Helpers assist; they must never replace you. The ceiling here is well
 	# under the player's own fully-upgraded push, and validate.gd checks that.
 	"helper_push_force": Vector2(0.0, 16000.0),

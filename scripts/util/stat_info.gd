@@ -21,8 +21,8 @@ const INFO: Dictionary = {
 		{ "label": "Push force", "kind": Kind.MULT, "higher_better": true },
 	"slip_danger_mult":
 		{ "label": "Slips begin at", "kind": Kind.MULT, "higher_better": false },
-	"push_height_bias":
-		{ "label": "Topspin", "kind": Kind.FRACTION, "higher_better": true },
+	"brace_fraction":
+		{ "label": "Hold while resting", "kind": Kind.FRACTION, "higher_better": true },
 	"stamina_max":
 		{ "label": "Stamina", "kind": Kind.POINTS, "higher_better": true },
 	"stamina_drain_mult":
@@ -43,8 +43,6 @@ const INFO: Dictionary = {
 		{ "label": "Reach", "kind": Kind.METRES, "higher_better": true },
 	"push_walk_speed":
 		{ "label": "Climb speed", "kind": Kind.SPEED, "higher_better": true },
-	"walk_speed":
-		{ "label": "Walk speed", "kind": Kind.SPEED, "higher_better": true },
 	"grit_mult":
 		{ "label": "Grit earned", "kind": Kind.MULT, "higher_better": true },
 	"milestone_grit_mult":

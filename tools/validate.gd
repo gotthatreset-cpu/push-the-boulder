@@ -60,6 +60,7 @@ func _ready() -> void:
 	_check_locks()
 	_check_purchase_effects()
 	_check_grip_upgrades()
+	_check_every_stat_is_read()
 	_check_hud_contract()
 	_step("shop ui")
 	await _check_shop_ui()
@@ -453,6 +454,37 @@ func _check_grip_upgrades() -> void:
 	)
 	pusher.free()
 	UpgradeManager.reset_all()
+
+
+## Every stat an upgrade can raise has to be read by something that plays.
+##
+## Six upgrades once took Grit and did nothing, because the 2D port dropped
+## the code that read their stats and every other check here only asks whether
+## the number goes up. So this looks for the reader, in the source: any line
+## that mentions the stat and is not just declaring, listing or labelling it.
+func _check_every_stat_is_read() -> void:
+	var lines: PackedStringArray = []
+	for folder: String in ["res://autoload", "res://scripts/game2d"]:
+		for file: String in DirAccess.get_files_at(folder):
+			if file.ends_with(".gd") and file != "upgrade_manager.gd":
+				lines.append_array(
+					FileAccess.get_file_as_string(folder + "/" + file).split("\n")
+				)
+	var unread: Array[String] = []
+	for stat: String in UpgradeManager.STAT_NAMES:
+		var found := false
+		for line: String in lines:
+			var code := line.get_slice("#", 0)
+			if code.contains(stat) and not code.begins_with("var "):
+				found = true
+				break
+		if not found:
+			unread.append(stat)
+	_ok(
+		unread.is_empty(),
+		"every stat the upgrades raise is used by the game (unused: %s)"
+			% ", ".join(unread)
+	)
 
 
 func _check_upgrade_data() -> void:

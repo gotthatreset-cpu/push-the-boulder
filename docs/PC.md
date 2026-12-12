@@ -26,7 +26,7 @@ to build it yourself.
 | `binary_format/embed_pck` | `true` | One file to hand to someone. With it off, the exe quits immediately if the `.pck` is not beside it, which is an easy way to ship a broken download. |
 | `application/icon` | `res://assets/icons/icon.ico` | Was empty, so the exe carried the stock Godot icon. |
 | `application/file_description` | "A 2D incremental game…" | Said *first-person* until 2026-12-11. It stopped being first-person at the 2D port; the string was simply left behind. |
-| `application/file_version` | `1.1.0.0` | Was empty, so Windows showed no version in the file properties. |
+| `application/file_version` | `1.1.1.0` | Was empty, so Windows showed no version in the file properties. |
 | `exclude_filter` | `…, *.ico` | The icon is read at export time; it does not need to ship inside the pack as well. |
 
 The `.ico` is generated from the 1024 px master, not drawn separately:
