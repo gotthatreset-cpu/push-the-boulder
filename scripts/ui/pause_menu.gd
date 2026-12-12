@@ -42,11 +42,32 @@ func _ready() -> void:
 		push_error("PauseMenu expects 'Panel/Layout'.")
 		return
 
+	UiTheme.apply_to(self)
 	_build_menu_page(layout)
 	_build_settings_page(layout)
 	_build_slots_page(layout)
 	_show_menu()
+	get_viewport().size_changed.connect(_layout_panel)
+	Platform.safe_area_changed.connect(_on_safe_area_changed)
 	visible = false
+
+
+func _exit_tree() -> void:
+	if Platform.safe_area_changed.is_connected(_on_safe_area_changed):
+		Platform.safe_area_changed.disconnect(_on_safe_area_changed)
+
+
+func _on_safe_area_changed(_area: Rect2i) -> void:
+	_layout_panel()
+
+
+## The button list is only as tall as its buttons; the scrolling pages take
+## whatever the screen can give them.
+func _layout_panel() -> void:
+	var portrait := Platform.is_portrait()
+	var tall := _panel.get_combined_minimum_size().y if _menu_page.visible \
+		else (1000.0 if portrait else 680.0)
+	Platform.fit(_panel, Vector2(560.0 if _menu_page.visible else 880.0, tall))
 
 
 # ------------------------------------------------------------------ open/close
@@ -115,18 +136,21 @@ func _show_menu() -> void:
 	_menu_page.visible = true
 	_settings_page.visible = false
 	_slots_page.visible = false
+	_layout_panel()
 
 
 func _show_settings() -> void:
 	_menu_page.visible = false
 	_settings_page.visible = true
 	_slots_page.visible = false
+	_layout_panel()
 
 
 func _show_slots() -> void:
 	_menu_page.visible = false
 	_settings_page.visible = false
 	_slots_page.visible = true
+	_layout_panel()
 	if _slots != null:
 		_slots.refresh()
 
@@ -173,10 +197,12 @@ func _build_menu_page(layout: VBoxContainer) -> void:
 		GameState.ui_blocking = false
 		get_tree().change_scene_to_file("res://scenes/ui/main_menu.tscn")
 	)
-	_button(_menu_page, "Save and quit to desktop", func() -> void:
-		SaveManager.save_game()
-		get_tree().quit()
-	)
+	# Phones have no desktop, and apps there are not meant to close themselves.
+	if not Platform.is_handheld():
+		_button(_menu_page, "Save and quit to desktop", func() -> void:
+			SaveManager.save_game()
+			get_tree().quit()
+		)
 
 
 func _build_settings_page(layout: VBoxContainer) -> void:
@@ -250,7 +276,7 @@ func _button(parent: Node, text: String, action: Callable) -> void:
 	var button := Button.new()
 	button.text = text
 	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(380.0, 40.0)
+	button.custom_minimum_size = Vector2(0.0, 50.0 if Platform.is_handheld() else 40.0)
 	button.pressed.connect(func() -> void:
 		AudioManager.click()
 		action.call()

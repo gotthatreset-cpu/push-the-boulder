@@ -55,6 +55,9 @@ signal run_summary(peak_height: float, grit_earned: float)
 @export_group("Camera")
 ## Metres of the hill to keep in view vertically.
 @export var camera_view_metres: float = 13.0
+## The same on an upright phone, where that axis is the width. Closer in, so
+## the figure is a size you can see on a screen a few centimetres across.
+@export var camera_view_metres_portrait: float = 10.0
 @export var camera_smoothing: float = 5.0
 ## How far ahead of the rock the camera leads, in metres.
 @export var camera_lead: float = 2.2
@@ -67,6 +70,7 @@ var climber: Climber
 var pusher: Pusher
 var hazards: HazardField
 var camera: Camera2D
+var trail: CPUParticles2D
 
 ## The rock's height on the hill when this run began.
 ##
@@ -102,6 +106,8 @@ func _ready() -> void:
 	terrain.setup(slope)
 	add_child(terrain)
 
+	_build_trail()
+
 	boulder = Boulder2D.new()
 	boulder.name = "Boulder"
 	boulder.setup(slope)
@@ -116,6 +122,7 @@ func _ready() -> void:
 	hazards.name = "Hazards"
 	hazards.setup(slope)
 	add_child(hazards)
+	terrain.hazards = hazards
 
 	pusher = Pusher.new()
 	pusher.name = "Pusher"
@@ -131,6 +138,7 @@ func _ready() -> void:
 	EventBus.run_ended.connect(_on_run_ended)
 	EventBus.zone_changed.connect(_on_zone_changed)
 	EventBus.camera_shake_requested.connect(_on_shake)
+	EventBus.cosmetic_equipped.connect(_on_cosmetic_equipped)
 
 	_apply_zone_palette(ZoneManager.index_at_height(0.0))
 	begin_run()
@@ -141,6 +149,8 @@ func _exit_tree() -> void:
 		EventBus.run_ended.disconnect(_on_run_ended)
 	if EventBus.zone_changed.is_connected(_on_zone_changed):
 		EventBus.zone_changed.disconnect(_on_zone_changed)
+	if EventBus.cosmetic_equipped.is_connected(_on_cosmetic_equipped):
+		EventBus.cosmetic_equipped.disconnect(_on_cosmetic_equipped)
 	if EventBus.camera_shake_requested.is_connected(_on_shake):
 		EventBus.camera_shake_requested.disconnect(_on_shake)
 
@@ -218,8 +228,57 @@ func _physics_process(delta: float) -> void:
 			_boulder_world_position()
 		)
 
+	_update_trail()
 	_update_camera(delta)
 	_update_sky()
+
+
+## What the rock kicks up behind it, in the colour of the Trail cosmetic.
+func _build_trail() -> void:
+	trail = CPUParticles2D.new()
+	trail.name = "Trail"
+	trail.emitting = false
+	trail.local_coords = false
+	trail.amount = 28
+	trail.lifetime = 1.1
+	trail.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
+	trail.emission_sphere_radius = 14.0
+	trail.direction = Vector2(-1.0, -0.6)
+	trail.spread = 28.0
+	trail.gravity = Vector2(0.0, 26.0)
+	trail.initial_velocity_min = 14.0
+	trail.initial_velocity_max = 46.0
+	trail.scale_amount_min = 0.35
+	trail.scale_amount_max = 1.0
+
+	var puff := GradientTexture2D.new()
+	puff.width = 24
+	puff.height = 24
+	puff.fill = GradientTexture2D.FILL_RADIAL
+	puff.fill_from = Vector2(0.5, 0.5)
+	puff.fill_to = Vector2(1.0, 0.5)
+	puff.gradient = Gradient.new()
+	puff.gradient.set_color(0, Color.WHITE)
+	puff.gradient.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
+	trail.texture = puff
+
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1.0, 1.0, 1.0, 0.75))
+	fade.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
+	trail.color_ramp = fade
+	trail.color = Cosmetics.trail_colour()
+	add_child(trail)
+
+
+func _on_cosmetic_equipped(_slot: String, _id: String) -> void:
+	trail.color = Cosmetics.trail_colour()
+
+
+func _update_trail() -> void:
+	trail.emitting = absf(boulder.velocity) > 0.12
+	trail.position = Slope.to_pixels(
+		slope.point_at_distance(boulder.distance - boulder.radius * 0.35)
+	)
 
 
 func _boulder_world_position() -> Vector2:
@@ -254,7 +313,10 @@ func _update_camera(delta: float) -> void:
 	# the same sense of scale in both, and the long axis simply shows more.
 	var view := get_viewport().get_visible_rect().size
 	var short_axis := minf(view.x, view.y)
-	var wanted := short_axis / (camera_view_metres * Slope.PIXELS_PER_METRE)
+	var metres := camera_view_metres
+	if view.y > view.x:
+		metres = camera_view_metres_portrait
+	var wanted := short_axis / (metres * Slope.PIXELS_PER_METRE)
 	camera.zoom = Vector2(wanted, wanted)
 
 	terrain.focus_distance = boulder.distance
@@ -263,7 +325,9 @@ func _update_camera(delta: float) -> void:
 func _update_sky() -> void:
 	sky.view_size = get_viewport().get_visible_rect().size
 	sky.camera_at = _camera_at
-	sky.altitude_fraction = clampf(GameState.current_height / 3000.0, 0.0, 1.0)
+	# Altitude, not this run's climb: starting from a high camp has to look
+	# like being high up.
+	sky.altitude_fraction = clampf(GameState.altitude() / 3000.0, 0.0, 1.0)
 	sky.queue_redraw()
 
 
@@ -310,14 +374,26 @@ func _apply_zone_palette(index: int) -> void:
 		stone,
 		0.62 if bare else 0.26
 	)
+	# Pines: a forest of them, a few strays either side of it.
+	terrain.tree_density = float({
+		"meadow": 0.10, "forest": 0.85, "cliffs": 0.12,
+	}.get(id, 0.0))
+	terrain.foliage = ground.lerp(Color(0.16, 0.30, 0.20), 0.6)
 
-	var sky_top := _colour(zone.get("sky_colour", ""), Color(0.38, 0.60, 0.86))
-	sky.set_palette(
-		sky_top,
-		sky_top.lerp(Color(0.95, 0.96, 0.98), 0.62),
-		sky_top.lerp(Color(0.40, 0.44, 0.48), 0.55),
-		sky_top.lerp(Color(0.72, 0.78, 0.84), 0.70)
+	# The file keeps these as sky.top and sky.horizon. This asked for a
+	# "sky_colour" that has never existed, got the fallback every time, and so
+	# Storm Peaks and Space Ascent both had the Meadow's blue sky.
+	var sky_data := zone.get("sky", {}) as Dictionary
+	var sky_top := _colour(sky_data.get("top", ""), Color(0.38, 0.60, 0.86))
+	var horizon := _colour(
+		sky_data.get("horizon", ""), sky_top.lerp(Color(0.95, 0.96, 0.98), 0.62)
 	)
+	sky.set_palette(
+		sky_top, horizon,
+		horizon.lerp(sky_top.darkened(0.35), 0.55),
+		horizon.lerp(sky_top, 0.35)
+	)
+	sky.cloud_colour = Color(horizon.lerp(Color.WHITE, 0.72), 0.9)
 	# Above the clouds there are no ridges left to see, and in space there is
 	# no air to hold a cloud up.
 	sky.ridges_visible = id not in ["clouds", "space"]
@@ -339,7 +415,7 @@ func _on_run_ended(peak_height: float, grit_earned: float) -> void:
 	# emits it itself from end_run() with the rock's position; emitting again
 	# produced two floaters for the same payout.
 	boulder.freeze(true)
-	if auto_restart and not _restarting:
+	if auto_restart and Settings.auto_restart and not _restarting:
 		_restarting = true
 		_schedule_restart()
 

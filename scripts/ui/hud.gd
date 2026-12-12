@@ -83,8 +83,7 @@ func _ready() -> void:
 	# it draws over the vignette.
 	#
 	# Everything that was already pinned to the bottom has to move up by
-	# exactly its height, or the row covers it. UpgradeBar.BAR_HEIGHT is the
-	# one place that number lives.
+	# exactly its height, or the row covers it.
 	# The row grows on tall viewports, so the lift is re-applied from the
 	# SAVED originals each time rather than subtracted again - subtracting
 	# repeatedly would walk these two up the screen on every resize.
@@ -96,6 +95,9 @@ func _ready() -> void:
 				"node": node, "top": node.offset_top, "bottom": node.offset_bottom,
 			})
 	add_child(_upgrade_bar)
+	get_viewport().size_changed.connect(_layout_top)
+	Platform.safe_area_changed.connect(_on_safe_area_changed)
+	_layout_top()
 	_upgrade_bar.bar_height_changed.connect(_on_bar_height_changed)
 	_on_bar_height_changed(_upgrade_bar.current_height())
 
@@ -131,6 +133,53 @@ func _ready() -> void:
 
 	_refresh_grit(true)
 	_refresh_best()
+
+
+func _exit_tree() -> void:
+	if Platform.safe_area_changed.is_connected(_on_safe_area_changed):
+		Platform.safe_area_changed.disconnect(_on_safe_area_changed)
+
+
+func _on_safe_area_changed(_area: Rect2i) -> void:
+	_layout_top()
+
+
+## Place the top of the HUD and the run summary for this screen.
+##
+## Side by side in landscape. Upright there is no width for that, so the
+## readouts, the zone line and the notifications stack down the screen, all of
+## it below the notch.
+func _layout_top() -> void:
+	var portrait := Platform.is_portrait()
+	var top := float(Platform.inset_top())
+	var stats := get_node_or_null("Stats") as Control
+	if stats != null:
+		stats.position = Vector2(
+			Platform.inset_left() + (18.0 if portrait else 26.0),
+			top + (8.0 if portrait else 20.0)
+		)
+	if _zone_label != null:
+		_zone_label.offset_top = top + (118.0 if portrait else 18.0)
+		_zone_label.offset_bottom = _zone_label.offset_top + 28.0
+	if _toasts != null:
+		_toasts.anchor_left = 0.0 if portrait else 1.0
+		_toasts.offset_left = 16.0 if portrait else -460.0
+		_toasts.offset_right = -16.0 if portrait else -24.0
+		_toasts.offset_top = top + (156.0 if portrait else 24.0)
+		_toasts.offset_bottom = _toasts.offset_top + 376.0
+	if _run_end != null:
+		# Above the rock rather than over it.
+		var middle := 0.385 if portrait else 0.5
+		_run_end.anchor_top = middle
+		_run_end.anchor_bottom = middle
+		_run_end.offset_left = -210.0 if portrait else -240.0
+		_run_end.offset_right = 210.0 if portrait else 240.0
+	if _hint != null:
+		# A touch screen has a real Upgrades button in the same corner.
+		_hint.visible = not Platform.touch
+	var again := get_node_or_null("RunEnd/Box/Hint") as Label
+	if again != null and Platform.touch:
+		again.text = "Spend your Grit on the cards below"
 
 
 ## Keep whatever is pinned to the bottom clear of the upgrade row.
@@ -398,6 +447,7 @@ func _show_next_toast() -> void:
 	if not String(entry["detail"]).is_empty():
 		var detail_label := Label.new()
 		detail_label.text = String(entry["detail"])
+		detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		detail_label.add_theme_font_size_override("font_size", 14)
 		detail_label.add_theme_color_override(
 			"font_color", Color(0.72, 0.70, 0.67)
@@ -537,6 +587,8 @@ func _spawn_floater_at_centre(text: String) -> void:
 
 
 func _add_floater(text: String, at: Vector2) -> void:
+	if not Settings.show_damage_numbers:
+		return
 	var label := Label.new()
 	label.text = text
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

@@ -24,10 +24,12 @@ const PATH := "user://settings.json"
 const VERSION := 1
 
 ## Actions the player may rebind, in the order the settings menu shows them.
+##
+## Only actions something still listens for. Walking, steering and the third
+## person camera went with the 3D build and were left on this list, so the
+## menu offered six keys that did nothing.
 const BINDABLE: Array[String] = [
-	"push", "move_forward", "move_back", "move_left", "move_right",
-	"toggle_shop", "toggle_third_person", "restart_run", "pause",
-	"debug_overlay",
+	"push", "toggle_shop", "restart_run", "pause",
 ]
 
 const QUALITY_NAMES: Array[String] = ["Low", "Medium", "High"]
@@ -49,6 +51,8 @@ var vsync: bool = true
 var quality: int = 2
 
 # --- camera ---
+# Left over from the 3D build. Nothing reads these and the menu no longer
+# shows them; they stay so an old settings.json still loads cleanly.
 var fov: float = 80.0
 var head_bob: bool = true
 var mouse_sensitivity: float = 0.0022
@@ -125,40 +129,31 @@ func apply_display() -> void:
 	)
 
 
-## Quality presets. These are the settings that actually cost frames on a
-## mid-range machine: shadows, anti-aliasing and screen-space effects.
+## How much of the decoration each preset draws: plants, stones and clouds.
+const DETAIL: Array[float] = [0.4, 0.75, 1.0]
+
+
+## Quality, for a 2D game: how much scenery is drawn, and how hard its edges
+## are smoothed.
+##
+## This used to set shadow resolution, 3D anti-aliasing and SSAO on a game
+## with no 3D in it, so the option did nothing but log a warning.
 func apply_quality() -> void:
-	var level := clampi(quality, 0, 2)
-
-	# Shadow resolution, as the single biggest lever.
-	var shadow_sizes: Array[int] = [2048, 4096, 8192]
-	ProjectSettings.set_setting(
-		"rendering/lights_and_shadows/directional_shadow/size", shadow_sizes[level]
-	)
-
 	var viewport := get_viewport()
-	if viewport != null:
-		viewport.msaa_3d = [
+	if viewport == null:
+		return
+	# The Compatibility renderer, which the desktop build uses, has no 2D MSAA
+	# and complains if asked. Phones run the Mobile renderer, which does.
+	if RenderingServer.get_current_rendering_method() != "gl_compatibility":
+		viewport.msaa_2d = [
 			Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X,
-		][level] as Viewport.MSAA
-		viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if level == 0 \
-			else Viewport.SCREEN_SPACE_AA_FXAA
-
-	# The environment's expensive effects follow the preset. ZoneVisuals owns
-	# the per-zone values, so this only switches whole features on and off.
-	_apply_environment_quality(level)
+		][clampi(quality, 0, 2)] as Viewport.MSAA
+	changed.emit()
 
 
-func _apply_environment_quality(level: int) -> void:
-	for node: Node in get_tree().get_nodes_in_group("world_environment"):
-		var world_env := node as WorldEnvironment
-		if world_env == null or world_env.environment == null:
-			continue
-		var env := world_env.environment
-		env.ssao_enabled = level >= 2
-		env.ssil_enabled = false  # never worth it here
-		env.glow_enabled = level >= 1
-		env.volumetric_fog_enabled = level >= 2
+## Share of the decoration to draw at the current quality, 0..1.
+func detail() -> float:
+	return DETAIL[clampi(quality, 0, 2)]
 
 
 func apply_audio() -> void:

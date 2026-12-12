@@ -21,19 +21,15 @@ extends Control
 signal bar_height_changed(height: float)
 
 ## Left click buys one level. Right click spends down to nothing.
-const CARD_MIN_WIDTH := 132.0
 const CARD_HEIGHT := 70.0
-## Height at the project's base 900-tall viewport.
-const BAR_HEIGHT := CARD_HEIGHT + 14.0
-## The viewport height these sizes were chosen against.
-const BASE_VIEWPORT_HEIGHT := 900.0
-## Past this the row stops growing. Four times is already a phone held
-## upright; beyond that it would be eating the hill.
-const MAX_SCALE := 4.0
+## Upright, five cards share 500 units, so a name gets two lines to sit on
+## rather than being cut off in the middle of a word.
+const CARD_HEIGHT_PORTRAIT := 108.0
+## Space above and below the cards.
+const PADDING := 14.0
 
-var _scale: float = 1.0
-## (label, font size at scale 1), so rescaling never compounds.
-var _scaled_labels: Array[Dictionary] = []
+var _height: float = CARD_HEIGHT + PADDING
+var _backing: StyleBoxFlat
 
 var _cards: Array[Dictionary] = []
 var _row: HBoxContainer
@@ -50,7 +46,7 @@ func _ready() -> void:
 	# parked at y = -84, entirely off the top of the screen. It is invisible
 	# rather than broken-looking, which is why it has to be measured.
 	set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	offset_top = -BAR_HEIGHT
+	offset_top = -_height
 	offset_bottom = 0.0
 	# Only the cards take clicks; the gaps between them must not eat a click
 	# meant for the game behind.
@@ -71,6 +67,7 @@ func _ready() -> void:
 	box.content_margin_top = 6.0
 	box.content_margin_bottom = 6.0
 	panel.add_theme_stylebox_override("panel", box)
+	_backing = box
 	add_child(panel)
 
 	_row = HBoxContainer.new()
@@ -81,61 +78,59 @@ func _ready() -> void:
 
 	_build_cards()
 
-	get_viewport().size_changed.connect(_apply_scale)
-	_apply_scale()
+	get_viewport().size_changed.connect(_apply_layout)
+	Platform.safe_area_changed.connect(_on_safe_area_changed)
+	_apply_layout()
 
 	EventBus.upgrade_purchased.connect(_on_purchased)
 	EventBus.stats_recomputed.connect(_refresh_all)
 	_refresh_all()
 
 
-## Grow the row on tall viewports.
-##
-## The project stretches canvas_items with aspect "expand" from a 1600x900
-## base, so a portrait phone does not get a 900-tall logical viewport - it
-## gets a ~3460-tall one. A fixed 84 px row is then 2% of the screen: a
-## sliver about 20 physical pixels high with 3-pixel text, which is neither
-## readable nor tappable. Scaling off the viewport height is what makes the
-## row usable on a phone.
-##
-## The rest of the HUD has the same problem and is NOT fixed here; see
-## docs/2D.md.
-func _apply_scale() -> void:
-	var viewport := get_viewport()
-	if viewport == null:
-		return
-	_scale = clampf(
-		viewport.get_visible_rect().size.y / BASE_VIEWPORT_HEIGHT,
-		1.0, MAX_SCALE
-	)
+func _on_safe_area_changed(_area: Rect2i) -> void:
+	_apply_layout()
 
-	var height := BAR_HEIGHT * _scale
-	custom_minimum_size = Vector2(0.0, height)
-	offset_top = -height
+
+## Size the row for the way the screen is held.
+##
+## The bottom inset is added UNDER the cards rather than shrinking them, so
+## the dark strip still runs to the edge of the screen while nothing you tap
+## sits beneath an iPhone's home indicator.
+func _apply_layout() -> void:
+	var portrait := Platform.is_portrait()
+	var card := CARD_HEIGHT_PORTRAIT if portrait else CARD_HEIGHT
+	var inset := float(Platform.inset_bottom())
+	_height = card + PADDING + inset
+	_backing.content_margin_bottom = PADDING * 0.5 + inset
+	custom_minimum_size = Vector2(0.0, _height)
+	offset_top = -_height
 	offset_bottom = 0.0
+	_row.add_theme_constant_override("separation", 4 if portrait else 6)
 
-	for entry: Dictionary in _scaled_labels:
-		var label := entry["label"] as Label
-		if is_instance_valid(label):
-			label.add_theme_font_size_override(
-				"font_size", maxi(1, roundi(float(entry["size"]) * _scale))
-			)
-	for card: Dictionary in _cards:
-		var button := card["button"] as Button
-		if is_instance_valid(button):
-			button.custom_minimum_size = Vector2(
-				CARD_MIN_WIDTH, CARD_HEIGHT * _scale
-			)
+	for entry: Dictionary in _cards:
+		(entry["button"] as Button).custom_minimum_size = Vector2(0.0, card)
+		var column := entry["column"] as Control
+		column.offset_left = 6.0 if portrait else 8.0
+		column.offset_right = -4.0 if portrait else -8.0
+		for key: String in ["name_label", "cost_label"]:
+			var label := entry[key] as Label
+			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if portrait \
+				else TextServer.AUTOWRAP_OFF
+			label.max_lines_visible = 2 if portrait else 1
+			# A clipped label claims no height, so a wrapped one vanishes.
+			label.clip_text = not portrait
+	_refresh_all()
+	bar_height_changed.emit(_height)
 
-	bar_height_changed.emit(height)
 
-
-## The row's height right now, which is not BAR_HEIGHT on a tall screen.
+## The row's height right now, home indicator included.
 func current_height() -> float:
-	return BAR_HEIGHT * _scale
+	return _height
 
 
 func _exit_tree() -> void:
+	if Platform.safe_area_changed.is_connected(_on_safe_area_changed):
+		Platform.safe_area_changed.disconnect(_on_safe_area_changed)
 	if EventBus.upgrade_purchased.is_connected(_on_purchased):
 		EventBus.upgrade_purchased.disconnect(_on_purchased)
 	if EventBus.stats_recomputed.is_connected(_refresh_all):
@@ -150,7 +145,7 @@ func _build_cards() -> void:
 
 		var button := Button.new()
 		button.name = "Card_" + tree_id
-		button.custom_minimum_size = Vector2(CARD_MIN_WIDTH, CARD_HEIGHT)
+		button.custom_minimum_size = Vector2(0.0, CARD_HEIGHT)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.focus_mode = Control.FOCUS_NONE
 		# Right click has to reach _gui_input, which it does not by default.
@@ -195,16 +190,10 @@ func _build_cards() -> void:
 		cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		column.add_child(cost_label)
 
-		# Remember each label with the size it was given, so _apply_scale can
-		# recompute from the base every time instead of multiplying what is
-		# already there and compounding on every resize.
-		_scaled_labels.append({"label": tree_label, "size": UiTheme.FONT_SMALL - 2})
-		_scaled_labels.append({"label": name_label, "size": UiTheme.FONT_SMALL})
-		_scaled_labels.append({"label": cost_label, "size": UiTheme.FONT_SMALL})
-
 		var card := {
 			"tree_id": tree_id,
 			"button": button,
+			"column": column,
 			"name_label": name_label,
 			"cost_label": cost_label,
 			"upgrade_id": "",
@@ -320,8 +309,14 @@ func _refresh_card(index: int) -> void:
 	button.tooltip_text = "%s\n\nLevel %d of %d\nRight click to buy as many as you can afford." % [
 		String(definition.get("desc", "")), level, maximum,
 	]
-	cost_label.text = "Lv %d  ·  %s" % [level, Num.format(UpgradeManager.cost_of(id), 0)]
+	cost_label.text = _cost_text(level, UpgradeManager.cost_of(id))
 	_refresh_affordability(index)
+
+
+## Level and price: side by side where there is room, stacked where not.
+func _cost_text(level: int, cost: float) -> String:
+	var between := "\n" if Platform.is_portrait() else "  ·  "
+	return "Lv %d%s%s" % [level, between, Num.format(cost, 0)]
 
 
 func _first_lock_reason(tree_id: String) -> String:

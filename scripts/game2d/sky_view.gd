@@ -32,6 +32,18 @@ var stars_visible: bool = false
 const CLOUD_SEED := 4242
 const RIDGE_SEED := 1337
 
+# --- the Blender sheets; see tools/blender/make_scenery.py
+const PEAK_SHEET: Texture2D = preload("res://assets/sprites/peaks.png")
+const PEAK_TILE := Vector2(256.0, 192.0)
+const PEAK_MEAN := 0.585
+const PEAK_PEAK := 0.825
+const CLOUD_SHEET: Texture2D = preload("res://assets/sprites/clouds.png")
+const CLOUD_TILE := Vector2(256.0, 128.0)
+const CLOUD_MEAN := 0.725
+const CLOUD_PEAK := 0.817
+const VARIANTS := 8
+const COLUMNS := 4
+
 
 func set_palette(
 	top: Color, horizon: Color, near: Color, far: Color
@@ -48,15 +60,21 @@ func _draw() -> void:
 	var h := view_size.y
 
 	# --- the sky gradient ---
-	# Drawn as a stack of bands rather than a shader: a dozen quads costs
-	# nothing and keeps the whole game shader-free, which matters because
-	# shaders were where the 3D build's grass went black.
-	var bands := 24
-	for i in bands:
-		var t0 := float(i) / float(bands)
-		var t1 := float(i + 1) / float(bands)
-		var colour := top_colour.lerp(horizon_colour, pow(t0, 1.5))
-		draw_rect(Rect2(0.0, t0 * h, w, (t1 - t0) * h + 1.0), colour)
+	# A few strips with a colour at each corner, so it blends on its own. It
+	# used to be flat bands, which showed as stripes across a tall phone.
+	var strips := 8
+	for i in strips:
+		var t0 := float(i) / float(strips)
+		var t1 := float(i + 1) / float(strips)
+		var above := top_colour.lerp(horizon_colour, pow(t0, 1.5))
+		var below := top_colour.lerp(horizon_colour, pow(t1, 1.5))
+		draw_polygon(
+			PackedVector2Array([
+				Vector2(0.0, t0 * h), Vector2(w, t0 * h),
+				Vector2(w, t1 * h), Vector2(0.0, t1 * h),
+			]),
+			PackedColorArray([above, above, below, below])
+		)
 
 	if stars_visible:
 		_draw_stars(w, h)
@@ -66,73 +84,89 @@ func _draw() -> void:
 		_draw_clouds(w, h)
 
 
-## Two ranges of peaks, the far one paler and slower, so the hill has a world
-## behind it rather than a void. The 3D build shipped without these at first
-## and the path read as a plank floating in nothing.
+## Two ranges of peaks, the far one paler, taller and slower, so the hill has a
+## world behind it rather than a void.
+##
+## Sized from the SHORT axis and stood just below where the hill leaves the
+## screen. Sizing the width from the width and the height from the height made
+## them needles on a phone held upright.
 func _draw_ridges(w: float, h: float) -> void:
-	var rng := RandomNumberGenerator.new()
+	var short := minf(w, h)
+	var foot := minf(h * 0.56 + w * 0.30, h) + altitude_fraction * h * 0.22
 	for ring in 2:
-		var far := ring == 0
-		var parallax := 0.02 if far else 0.06
-		var colour := ridge_far if far else ridge_near
-		var base_y := h * (0.70 if far else 0.80)
-		var peak_h := h * (0.16 if far else 0.22)
-		var spacing := w * (0.17 if far else 0.26)
-		rng.seed = RIDGE_SEED + ring * 31
-
-		var offset := fmod(-camera_at.x * parallax, spacing)
-		var points := PackedVector2Array()
-		points.append(Vector2(-spacing, h))
-		var x := -spacing + offset
-		var index := 0
-		while x < w + spacing * 2.0:
-			rng.seed = RIDGE_SEED + ring * 31 \
-				+ int(floor((x - offset) / spacing)) * 104729
-			var height := peak_h * rng.randf_range(0.55, 1.0)
-			points.append(Vector2(x, base_y - height))
-			points.append(Vector2(x + spacing * 0.5, base_y + peak_h * 0.08))
-			x += spacing
-			index += 1
-		points.append(Vector2(x, h))
-		draw_colored_polygon(points, colour)
+		var near := ring == 1
+		var tall := short * (0.42 if near else 0.60)
+		var wide := tall * PEAK_TILE.x / PEAK_TILE.y
+		var spacing := wide * (0.74 if near else 0.60)
+		var colour := ridge_near if near else ridge_far
+		var tint := SpriteTint.for_colour(colour, PEAK_MEAN, PEAK_PEAK)
+		_strip(
+			PEAK_SHEET, PEAK_TILE, RIDGE_SEED + ring, spacing,
+			camera_at.x * (0.06 if near else 0.02), w, wide,
+			func(rng: RandomNumberGenerator, x: float) -> Rect2:
+				var size := rng.randf_range(0.72, 1.0)
+				return Rect2(
+					x, foot - tall * size, wide * size, tall * size
+				),
+			tint, 1.0
+		)
+		draw_rect(Rect2(0.0, foot - 1.0, w, maxf(h - foot, 0.0) + 1.0), colour)
 
 
-## Flat lozenge clouds. They drift with altitude rather than with time, so
-## standing still does not animate the sky.
+## Clouds, in two layers that move at different speeds. They drift with the
+## climb rather than with time, so standing still does not animate the sky.
+##
+## Height WRAPS. It used to be the climb times a constant, so by about 130 m
+## every cloud had slid off the screen and none ever came back.
 func _draw_clouds(w: float, h: float) -> void:
+	var short := minf(w, h)
+	for layer in 2:
+		var near := layer == 1
+		var wide := short * (0.52 if near else 0.30)
+		var tall := wide * CLOUD_TILE.y / CLOUD_TILE.x
+		var speed := 0.19 if near else 0.10
+		var reach := h * (0.46 if near else 0.58) + tall
+		var rise := -camera_at.y * speed * 0.5
+		var colour := cloud_colour
+		colour.a *= 1.0 if near else 0.75
+		_strip(
+			CLOUD_SHEET, CLOUD_TILE, CLOUD_SEED + layer,
+			wide * (2.1 if near else 1.7), camera_at.x * speed, w, wide * 1.6,
+			func(rng: RandomNumberGenerator, x: float) -> Rect2:
+				var size := rng.randf_range(0.7, 1.25)
+				return Rect2(
+					x + rng.randf_range(0.0, wide * 0.6),
+					fposmod(rng.randf() * reach + rise, reach) - tall * size,
+					wide * size, tall * size
+				),
+			SpriteTint.for_colour(colour, CLOUD_MEAN, CLOUD_PEAK),
+			0.85 * Settings.detail()
+		)
+
+
+## A row of sprites scrolling past, one per `spacing`.
+##
+## Each is seeded from its place in the WORLD. The old version counted from
+## the left edge of the screen, so every time the row scrolled on by one the
+## whole range changed shape at once.
+func _strip(
+	sheet: Texture2D, tile: Vector2, salt: int, spacing: float,
+	scrolled: float, w: float, widest: float, place: Callable, tint: Color,
+	share: float
+) -> void:
 	var rng := RandomNumberGenerator.new()
-	var band := w * 0.42
-	var offset := fmod(-camera_at.x * 0.10, band)
-	var x := -band + offset
-	while x < w + band:
-		rng.seed = CLOUD_SEED + int(floor((x - offset) / band)) * 15485863
-		var y := h * rng.randf_range(0.06, 0.42) + camera_at.y * 0.05
-		var scale := rng.randf_range(0.6, 1.3)
-		if y > -h and y < h:
-			_cloud(Vector2(x + rng.randf_range(0.0, band * 0.5), y), scale)
-		x += band
-	# A second, nearer band moving faster.
-	var band2 := w * 0.66
-	var offset2 := fmod(-camera_at.x * 0.19, band2)
-	var x2 := -band2 + offset2
-	while x2 < w + band2:
-		rng.seed = CLOUD_SEED + 7 + int(floor((x2 - offset2) / band2)) * 32452843
-		var y2 := h * rng.randf_range(0.02, 0.30) + camera_at.y * 0.09
-		if y2 > -h and y2 < h:
-			_cloud(Vector2(x2 + rng.randf_range(0.0, band2 * 0.4), y2),
-				rng.randf_range(1.0, 1.8))
-		x2 += band2
-
-
-## One cloud: overlapping circles with a flat bottom, which is the cheapest
-## shape that still reads as cumulus.
-func _cloud(at: Vector2, scale: float) -> void:
-	var r := 22.0 * scale
-	draw_circle(at, r, cloud_colour)
-	draw_circle(at + Vector2(r * 0.9, r * 0.18), r * 0.78, cloud_colour)
-	draw_circle(at + Vector2(-r * 0.85, r * 0.22), r * 0.70, cloud_colour)
-	draw_circle(at + Vector2(r * 0.25, -r * 0.42), r * 0.66, cloud_colour)
-	draw_rect(Rect2(at.x - r * 1.5, at.y, r * 3.0, r * 0.55), cloud_colour)
+	for i in range(
+		floori((scrolled - widest) / spacing), ceili((scrolled + w) / spacing) + 1
+	):
+		rng.seed = hash(Vector2i(i, salt))
+		var variant := rng.randi() % VARIANTS
+		var skipped := rng.randf() > share
+		var at: Rect2 = place.call(rng, i * spacing - scrolled)
+		if skipped:
+			continue
+		draw_texture_rect_region(sheet, at, Rect2(
+			Vector2(variant % COLUMNS, variant / COLUMNS) * tile, tile
+		), tint)
 
 
 ## Stars, for the zones above the atmosphere.
@@ -143,9 +177,11 @@ func _draw_stars(w: float, h: float) -> void:
 	if alpha <= 0.0:
 		return
 	for i in 150:
+		# fposmod: fmod keeps the sign, so high up the climb every star
+		# wrapped to a negative position and space had none in it.
 		var at := Vector2(
-			fmod(rng.randf() * w * 3.0 - camera_at.x * 0.012, w),
-			fmod(rng.randf() * h * 2.0 - camera_at.y * 0.012, h)
+			fposmod(rng.randf() * w * 3.0 - camera_at.x * 0.012, w),
+			fposmod(rng.randf() * h * 2.0 - camera_at.y * 0.012, h)
 		)
 		var size := rng.randf_range(0.8, 2.1)
 		draw_circle(at, size, Color(1.0, 1.0, 1.0, alpha * rng.randf_range(0.4, 1.0)))

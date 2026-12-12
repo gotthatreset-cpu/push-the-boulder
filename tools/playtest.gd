@@ -59,6 +59,9 @@ func _ready() -> void:
 		return
 	_player = _world.pusher
 	_boulder = _world.boulder
+	# Same dice every run.
+	seed(20261212)
+	_game.get_node("RandomEvents").reseed(20261212)
 	_ok(_player != null, "player present")
 	_ok(_boulder != null, "boulder present")
 	if _player == null or _boulder == null:
@@ -565,6 +568,22 @@ func _test_ground_is_always_there() -> void:
 		"consecutive points on the hill meet smoothly (worst step %.3f m)"
 			% worst_step
 	)
+
+	# And it has to be DRAWN there, all the way along. The geometry above was
+	# always right while the picture of it ended 45 m from where it began.
+	var terrain := _world.terrain
+	var started := _boulder.distance
+	var worst := 0.0
+	for step in 12:
+		_boulder.distance = started + step * 15.0
+		await _wait_frames(3)
+		worst = maxf(worst, absf(terrain.drawn_at - _boulder.distance))
+	_ok(
+		worst < terrain.span_behind * 0.5,
+		"the hill is redrawn as the climb goes on (%.1f m behind at worst)" % worst
+	)
+	_restart()
+	await _wait_physics(5)
 
 
 func _test_zone_transition() -> void:

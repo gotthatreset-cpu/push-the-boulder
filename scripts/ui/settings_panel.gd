@@ -19,8 +19,12 @@ extends VBoxContainer
 ## stealing it and leaving the player unable to walk forward.
 
 const ROW_HEIGHT := 32.0
+## A row is a label, a gap of 12 and a control, and has to fit the pause
+## panel on an upright phone: 416 units.
 const LABEL_WIDTH := 240.0
 const CONTROL_WIDTH := 300.0
+const NARROW_LABEL_WIDTH := 150.0
+const NARROW_CONTROL_WIDTH := 240.0
 
 ## The action currently waiting for a key, or "" when not capturing.
 var _capturing: String = ""
@@ -101,6 +105,54 @@ func _build() -> void:
 	_binding_buttons.clear()
 
 	_heading("Display")
+	# A phone has one window, one size and no keyboard, so it is not offered
+	# settings for them.
+	if not Platform.is_handheld():
+		_build_window_rows()
+	_dropdown(
+		"Quality", Settings.QUALITY_NAMES, Settings.quality,
+		func(index: int) -> void:
+			Settings.quality = index
+			Settings.apply_quality()
+			Settings.save_settings()
+	)
+
+	_heading("Audio")
+	_volume("Master", AudioManager.BUS_MASTER)
+	_volume("Music", AudioManager.BUS_MUSIC)
+	_volume("Effects", AudioManager.BUS_SFX)
+	_volume("Ambience", AudioManager.BUS_AMBIENCE)
+
+	_heading("Gameplay")
+	_check("Floating numbers", Settings.show_damage_numbers,
+		func(on: bool) -> void:
+			Settings.show_damage_numbers = on
+			Settings.changed.emit()
+			Settings.save_settings()
+	)
+	_check("Auto restart", Settings.auto_restart,
+		func(on: bool) -> void:
+			Settings.auto_restart = on
+			Settings.changed.emit()
+			Settings.save_settings()
+	)
+
+	if not Platform.is_handheld():
+		_build_control_rows()
+
+	var reset_all := Button.new()
+	reset_all.text = "Reset everything to defaults"
+	reset_all.focus_mode = Control.FOCUS_NONE
+	reset_all.custom_minimum_size = Vector2(0.0, ROW_HEIGHT)
+	reset_all.pressed.connect(func() -> void:
+		AudioManager.click()
+		Settings.reset_to_defaults()
+		_build()
+	)
+	add_child(reset_all)
+
+
+func _build_window_rows() -> void:
 	_check("Fullscreen", Settings.fullscreen, func(on: bool) -> void:
 		Settings.fullscreen = on
 		Settings.apply_display()
@@ -118,71 +170,9 @@ func _build() -> void:
 		Settings.apply_display()
 		Settings.save_settings()
 	)
-	_dropdown(
-		"Quality", Settings.QUALITY_NAMES, Settings.quality,
-		func(index: int) -> void:
-			Settings.quality = index
-			Settings.apply_quality()
-			Settings.save_settings()
-	)
 
-	_heading("Camera")
 
-	# NOTE: the setter lambdas are hoisted into locals rather than written
-	# inline. GDScript cannot parse a multi-line lambda that is followed by
-	# another argument - the dedent before the comma is a syntax error - so a
-	# multi-line lambda has to be either the last argument or a variable.
-	var on_fov := func(value: float) -> void:
-		Settings.fov = value
-		Settings.changed.emit()
-		Settings.save_settings()
-	_slider(
-		"Field of view", Settings.fov, 60.0, 110.0, 1.0, on_fov,
-		func(value: float) -> String: return "%d" % roundi(value)
-	)
-
-	var on_sensitivity := func(value: float) -> void:
-		Settings.mouse_sensitivity = value
-		Settings.changed.emit()
-		Settings.save_settings()
-	_slider(
-		"Mouse sensitivity", Settings.mouse_sensitivity, 0.0004, 0.008, 0.0001,
-		on_sensitivity,
-		# The raw number is radians per pixel and means nothing to anyone, so
-		# it is shown as a share of the default.
-		func(value: float) -> String: return "%.2fx" % (value / 0.0022)
-	)
-	_check("Head bob", Settings.head_bob, func(on: bool) -> void:
-		Settings.head_bob = on
-		Settings.changed.emit()
-		Settings.save_settings()
-	)
-	_check("Invert look", Settings.invert_y, func(on: bool) -> void:
-		Settings.invert_y = on
-		Settings.changed.emit()
-		Settings.save_settings()
-	)
-
-	_heading("Audio")
-	_volume("Master", AudioManager.BUS_MASTER)
-	_volume("Music", AudioManager.BUS_MUSIC)
-	_volume("Effects", AudioManager.BUS_SFX)
-	_volume("Ambience", AudioManager.BUS_AMBIENCE)
-
-	_heading("Gameplay")
-	_check("Floating numbers", Settings.show_damage_numbers,
-		func(on: bool) -> void:
-			Settings.show_damage_numbers = on
-			Settings.changed.emit()
-			Settings.save_settings()
-	)
-	_check("Restart runs automatically", Settings.auto_restart,
-		func(on: bool) -> void:
-			Settings.auto_restart = on
-			Settings.changed.emit()
-			Settings.save_settings()
-	)
-
+func _build_control_rows() -> void:
 	_heading("Controls")
 	_conflict_label = Label.new()
 	_conflict_label.add_theme_font_size_override("font_size", 13)
@@ -202,17 +192,6 @@ func _build() -> void:
 	)
 	add_child(reset)
 
-	var reset_all := Button.new()
-	reset_all.text = "Reset everything to defaults"
-	reset_all.focus_mode = Control.FOCUS_NONE
-	reset_all.custom_minimum_size = Vector2(0.0, ROW_HEIGHT)
-	reset_all.pressed.connect(func() -> void:
-		AudioManager.click()
-		Settings.reset_to_defaults()
-		_build()
-	)
-	add_child(reset_all)
-
 
 func _heading(text: String) -> void:
 	var label := Label.new()
@@ -220,6 +199,10 @@ func _heading(text: String) -> void:
 	label.add_theme_font_size_override("font_size", 19)
 	label.add_theme_color_override("font_color", Color(0.95, 0.90, 0.78))
 	add_child(label)
+
+
+func _control_width() -> float:
+	return NARROW_CONTROL_WIDTH if Platform.is_portrait() else CONTROL_WIDTH
 
 
 ## One label-plus-control row. Returns the right-hand side to fill in.
@@ -231,7 +214,9 @@ func _row(text: String) -> HBoxContainer:
 
 	var label := Label.new()
 	label.text = text
-	label.custom_minimum_size = Vector2(LABEL_WIDTH, 0.0)
+	label.custom_minimum_size = Vector2(
+		NARROW_LABEL_WIDTH if Platform.is_portrait() else LABEL_WIDTH, 0.0
+	)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.add_theme_font_size_override("font_size", 15)
 	label.add_theme_color_override("font_color", Color(0.72, 0.70, 0.67))
@@ -258,7 +243,7 @@ func _dropdown(
 	var row := _row(text)
 	var menu := OptionButton.new()
 	menu.focus_mode = Control.FOCUS_NONE
-	menu.custom_minimum_size = Vector2(CONTROL_WIDTH, 0.0)
+	menu.custom_minimum_size = Vector2(_control_width(), 0.0)
 	for option: Variant in options:
 		menu.add_item(String(option))
 	menu.selected = clampi(selected, 0, options.size() - 1)
@@ -281,7 +266,7 @@ func _slider(
 	slider.step = step
 	slider.value = value
 	slider.focus_mode = Control.FOCUS_NONE
-	slider.custom_minimum_size = Vector2(CONTROL_WIDTH - 70.0, 0.0)
+	slider.custom_minimum_size = Vector2(_control_width() - 70.0, 0.0)
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(slider)
 
@@ -327,7 +312,7 @@ func _binding(action: String) -> void:
 
 	var button := Button.new()
 	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(CONTROL_WIDTH - 100.0, 0.0)
+	button.custom_minimum_size = Vector2(_control_width() - 100.0, 0.0)
 	button.text = Settings.binding_text(action)
 	button.pressed.connect(func() -> void:
 		AudioManager.click()
@@ -359,23 +344,11 @@ static func _action_label(action: String) -> String:
 	match action:
 		"push":
 			return "Push"
-		"move_forward":
-			return "Walk forward"
-		"move_back":
-			return "Walk back"
-		"move_left":
-			return "Steer left"
-		"move_right":
-			return "Steer right"
 		"toggle_shop":
 			return "Upgrades"
-		"toggle_third_person":
-			return "Third person"
 		"restart_run":
 			return "Restart run"
 		"pause":
 			return "Pause"
-		"debug_overlay":
-			return "Debug overlay"
 		_:
 			return action.capitalize()

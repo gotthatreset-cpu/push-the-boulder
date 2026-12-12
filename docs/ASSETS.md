@@ -1,7 +1,6 @@
 # Custom assets, made in Blender
 
-Four sheets: the boulder, the hillside plants, the loose rock bedded into
-the slope, and the climber's animation cycles. The boulder is modelled and rendered in Blender rather than drawn with
+Everything that stands on or behind the hill is a Blender render. The boulder is modelled and rendered in Blender rather than drawn with
 `draw_circle`. Everything is scripted, so there is no `.blend` file anybody
 has to open and no binary nobody can diff: the model is Python, and the
 sprite sheet is regenerated from it.
@@ -302,18 +301,34 @@ the geometry lives in a form that can be read and tested without rendering
 anything. `make_climber.py` is a port of `climber.gd`, not the other way
 round.
 
-## Not done
+## The rest of the mountain
 
-Only the boulder is a rendered asset. These are still drawn in code:
+```
+blender --background --python tools/blender/make_scenery.py -- <kind> <dir>
+python tools/blender/pack_sheet.py <dir> assets/sprites/<kind>.png 4
+```
 
-- **The hill, mountains and clouds** — flat polygons in `terrain_view.gd` and
-  `sky_view.gd`. They are generated from the slope's geometry and would have
-  to stay procedural, so any Blender contribution would be tiling textures
-  rather than sprites.
-- **Snow, ice and mud patches** — the hazard fields in `hazard_field.gd` are
-  still flat shapes. These would suit a sheet better than the hill does,
-  since each patch is a discrete object sitting on the surface, which is
-  exactly what the scatter pipeline already handles.
-- **Trees** — the Forest zone grows scrub and nothing taller. A tree is a
-  bigger ask than a bush: it needs to sit behind the boulder rather than on
-  the same layer, which means a draw order the terrain view does not have.
+| kind | used for | drawn by |
+|---|---|---|
+| `peaks` | two ranges on the horizon | `sky_view.gd` |
+| `clouds` | two layers of cloud | `sky_view.gd` |
+| `trees` | pines, thick in the Forest, strays either side | `terrain_view.gd` |
+| `mud`, `ice` | the patches that slow the rock or lose it | `terrain_view.gd` |
+| `crystal` | Stardust caches, 16 frames of one turn | `stardust_cache_2d.gd` |
+
+Loose rolling rocks reuse the boulder's own sheet.
+
+The gloves are a second render of the climber with everything but his hands
+held out, laid over the first and tinted with the cosmetic:
+
+```
+blender --background --python tools/blender/make_climber.py -- <dir> 16 gloves
+python tools/blender/pack_sheet.py <dir> assets/sprites/climber_gloves.png 8
+```
+
+Re-render one and you must re-render both, or the gloves leave the hands.
+
+New sheets need `mipmaps/generate=true` in their `.import` file. They are drawn
+as small as a tenth of their size and shimmer without it.
+
+The ground itself is still polygons, because its shape is the simulation's.

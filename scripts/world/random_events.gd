@@ -106,6 +106,14 @@ func _on_run_ended(_peak: float, _grit: float) -> void:
 	_end_active()
 
 
+## Make every event from here on follow from `value`. The playtests call this:
+## a test that meets a different sequence each run fails now and then for
+## reasons nobody can reproduce.
+func reseed(value: int) -> void:
+	_rng.seed = value
+	_reset_timer()
+
+
 func _reset_timer() -> void:
 	_timer = GRACE_SECONDS + mean_interval * _rng.randf_range(0.5, 1.5)
 

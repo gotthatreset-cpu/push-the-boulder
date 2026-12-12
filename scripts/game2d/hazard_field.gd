@@ -91,6 +91,21 @@ func hazards_for_segment(index: int) -> Array[Dictionary]:
 	return found
 
 
+## Every patch of mud or ice overlapping a stretch of hill, for drawing.
+func patches_between(from: float, to: float) -> Array[Patch]:
+	var found: Array[Patch] = []
+	if slope == null:
+		return found
+	# A patch can run on past its own segment, so start one early.
+	var first := maxi(int(from / slope.segment_length) - 1, 0)
+	for index in range(first, int(to / slope.segment_length) + 1):
+		for h: Dictionary in hazards_for_segment(index):
+			var kind := String(h["kind"])
+			if kind == "mud" or kind == "ice":
+				found.append(Patch.new(kind, float(h["from"]), float(h["to"])))
+	return found
+
+
 ## A signature of one segment's hazards, for the determinism test.
 func signature_for_segment(index: int) -> String:
 	var parts: Array[String] = []

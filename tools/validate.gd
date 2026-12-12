@@ -97,6 +97,8 @@ func _ready() -> void:
 	await _check_menus()
 	_step("theme")
 	await _check_theme()
+	_step("portrait")
+	await _check_portrait()
 	_step("sprite sheets")
 	await _check_sprite_sheets()
 	_step("save slots")
@@ -729,7 +731,7 @@ func _check_shop_ui() -> void:
 			% [rows.get_child_count(), UpgradeManager.upgrades.size()]
 	)
 
-	var tabs: HBoxContainer = shop.get_node("Panel/Layout/Tabs")
+	var tabs: HFlowContainer = shop.get_node("Panel/Layout/Tabs")
 	# One tab per upgrade tree, plus every panel that builds its own rows
 	# (Boulder, Looks, Legend, Deeds, Stats) rather than filtering the upgrade
 	# list.
@@ -760,7 +762,9 @@ func _check_shop_ui() -> void:
 		"buying through the shop raises the level"
 	)
 
-	shop.close()
+	# By its button: a phone has no Tab or Esc, and without one the only way
+	# out of the shop there was to kill the app.
+	(shop.get_node("Panel/Layout/Header/Close") as Button).pressed.emit()
 	await get_tree().process_frame
 	_ok(not shop.is_open(), "shop closes")
 	_ok(not get_tree().paused, "closing the shop unpauses the game")
@@ -781,6 +785,19 @@ func _check_zone_data() -> void:
 	_ok(
 		ZoneManager.zone_count() == 8,
 		"8 zones (%d)" % ZoneManager.zone_count()
+	)
+
+	# Read the way game_world.gd reads them. It asked for a key that was not in
+	# the file, and every zone quietly got the Meadow's sky.
+	var skies := {}
+	for i in ZoneManager.zone_count():
+		var sky := ZoneManager.zone(i).get("sky", {}) as Dictionary
+		if Color.html_is_valid(String(sky.get("top", ""))) \
+				and Color.html_is_valid(String(sky.get("horizon", ""))):
+			skies["%s %s" % [sky["top"], sky["horizon"]]] = true
+	_ok(
+		skies.size() == ZoneManager.zone_count(),
+		"every zone has a sky of its own (%d)" % skies.size()
 	)
 
 	var expected: Array[String] = [
@@ -2295,6 +2312,85 @@ func _check_backup_recovery() -> void:
 
 # --- plumbing --------------------------------------------------------------
 
+## An upright phone, notch and all: every screen has to fit on it.
+##
+## 1.0.1 shipped laying an upright phone out on a 1600-wide canvas, so the
+## text was a third of its size and the menu sat in one corner. Nothing here
+## ever looked at a window taller than it was wide.
+func _check_portrait() -> void:
+	var window := get_window()
+	var was := window.size
+	var was_touch: bool = Platform.force_touch
+	Platform.force_touch = true
+	Platform.fake_notch = true
+	window.size = Vector2i(590, 1278)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var view := get_viewport().get_visible_rect().size
+	_ok(
+		is_equal_approx(view.x, Platform.PORTRAIT_BASE.x),
+		"an upright window is laid out %d wide (%s)"
+			% [Platform.PORTRAIT_BASE.x, view]
+	)
+	var safe := Rect2(Platform.safe_area)
+	_ok(safe.position.y > 0.0, "and knows about the notch (%s)" % safe)
+
+	var menu := (load("res://scenes/ui/main_menu.tscn") as PackedScene).instantiate()
+	add_child(menu)
+	var pause := (load("res://scenes/ui/pause_menu.tscn") as PackedScene).instantiate()
+	add_child(pause)
+	var shop := (load("res://scenes/ui/shop.tscn") as PackedScene).instantiate()
+	add_child(shop)
+	var hud := (load("res://scenes/ui/hud.tscn") as PackedScene).instantiate()
+	add_child(hud)
+	for _i in 4:
+		await get_tree().process_frame
+
+	_fits(safe, menu._layout, "main menu")
+	menu._show_settings()
+	await get_tree().process_frame
+	_fits(safe, menu._settings_host, "main menu settings")
+	menu._show_slots()
+	await get_tree().process_frame
+	_fits(safe, menu._slots_host, "main menu saves")
+	_fits(safe, pause._panel, "pause menu")
+	pause._show_settings()
+	await get_tree().process_frame
+	_fits(safe, pause._panel, "pause settings")
+
+	shop.visible = true
+	for tab: String in shop._tab_buttons:
+		shop._select_tree(tab)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_fits(safe, shop._panel, "shop tab '%s'" % tab)
+
+	_fits(safe, hud.get_node("Stats"), "HUD readouts")
+	for card: Dictionary in hud._upgrade_bar._cards:
+		_fits(safe, card["button"], "the %s card" % card["tree_id"])
+		_ok(
+			(card["name_label"] as Control).size.y > 10.0,
+			"and it shows its name (%s)" % (card["name_label"] as Label).text
+		)
+
+	for node: Node in [menu, pause, shop, hud]:
+		node.queue_free()
+	Platform.fake_notch = false
+	Platform.force_touch = was_touch
+	window.size = was
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func _fits(safe: Rect2, control: Control, label: String) -> void:
+	var rect := control.get_global_rect()
+	_ok(
+		safe.grow(1.0).encloses(rect) and rect.size.x > 1.0,
+		"%s fits an upright phone (%s)" % [label, rect]
+	)
+
+
 ## The Blender sheets have to match the constants that slice them.
 ##
 ## This is the one way the art pipeline can break SILENTLY. Nothing throws if
@@ -2326,7 +2422,25 @@ func _check_sprite_sheets() -> void:
 		Climber.CYCLE_FRAMES * Climber.CYCLE_COUNT, Climber.SHEET_COLUMNS,
 		Climber.SHEET_MEAN, Climber.SHEET_PEAK
 	)
-	_check_baked_pose()
+	_check_one_sheet(
+		"gloves", Climber.GLOVE_SHEET, Climber.SHEET_TILE,
+		Climber.CYCLE_FRAMES * Climber.CYCLE_COUNT, Climber.SHEET_COLUMNS,
+		Climber.GLOVE_MEAN, Climber.GLOVE_PEAK
+	)
+	_check_one_sheet("peaks", SkyView.PEAK_SHEET, SkyView.PEAK_TILE, 8, 4,
+		SkyView.PEAK_MEAN, SkyView.PEAK_PEAK)
+	_check_one_sheet("clouds", SkyView.CLOUD_SHEET, SkyView.CLOUD_TILE, 8, 4,
+		SkyView.CLOUD_MEAN, SkyView.CLOUD_PEAK)
+	_check_one_sheet("trees", TerrainView.TREE_SHEET, TerrainView.TREE_TILE, 8, 4,
+		TerrainView.TREE_MEAN, TerrainView.TREE_PEAK)
+	_check_one_sheet("mud", TerrainView.MUD_SHEET, TerrainView.PATCH_TILE, 8, 4,
+		TerrainView.MUD_MEAN, TerrainView.MUD_PEAK)
+	_check_one_sheet("ice", TerrainView.ICE_SHEET, TerrainView.PATCH_TILE, 8, 4,
+		TerrainView.ICE_MEAN, TerrainView.ICE_PEAK)
+	_check_one_sheet("crystal", StardustCache2D.SHEET, StardustCache2D.SHEET_TILE,
+		StardustCache2D.SHEET_FRAMES, StardustCache2D.SHEET_COLUMNS,
+		StardustCache2D.SHEET_MEAN, StardustCache2D.SHEET_PEAK)
+	await _check_baked_pose()
 
 
 ## The climber's hands are PAINTED INTO his sheet.

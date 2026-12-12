@@ -20,6 +20,8 @@ extends CanvasLayer
 const PUSH_AREA_TOP := 0.22
 ## Side of a corner button, in multiples of a comfortable tap target.
 const BUTTON_SCALE := 1.15
+## Room the stamina bar takes between the upgrade row and these buttons.
+const STAMINA_ROW := 56.0
 
 var _push_touches: Dictionary = {}
 var _buttons: Control
@@ -31,7 +33,10 @@ var _pressed_visual: Panel
 
 
 func _ready() -> void:
-	layer = 50
+	# Above the HUD and BELOW the shop (5) and pause menu (8). It was 50, which
+	# drew these buttons over the top of both - where they could be seen but
+	# not pressed, because the game behind them is paused.
+	layer = 3
 	name = "TouchControls"
 	visible = Platform.touch
 	if not Platform.touch:
@@ -40,6 +45,7 @@ func _ready() -> void:
 		set_process_unhandled_input(false)
 
 	_build()
+	UiTheme.apply_to(self)
 	Platform.safe_area_changed.connect(_on_safe_area_changed)
 	EventBus.run_started.connect(_on_run_started)
 	EventBus.run_ended.connect(_on_run_ended)
@@ -95,7 +101,7 @@ func _build() -> void:
 	_hint.text = "he climbs on his own - hold to push through a rest"
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hint.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+	_hint.add_theme_color_override("font_color", UiTheme.TEXT)
 	_hint.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
 	_hint.add_theme_constant_override("outline_size", 5)
 	_buttons.add_child(_hint)
@@ -138,7 +144,7 @@ func _layout() -> void:
 	var reserved := 0.0
 	var bar := get_tree().get_first_node_in_group("upgrade_bar") as UpgradeBar
 	if bar != null:
-		reserved = bar.current_height()
+		reserved = bar.current_height() + STAMINA_ROW
 
 	_pressed_visual.position = Vector2(0.0, view.y * PUSH_AREA_TOP)
 	_pressed_visual.size = Vector2(
@@ -150,26 +156,29 @@ func _layout() -> void:
 
 	var left := Platform.inset_left() + margin
 	var right := view.x - Platform.inset_right() - margin
-	var bottom := view.y - Platform.inset_bottom() - margin - reserved
+	# The row's height already includes the home indicator.
+	var bottom := view.y - margin - maxf(reserved, Platform.inset_bottom())
 
 	_pause_button.size = Vector2(side, side)
+	# Top right. The top left belongs to the Grit and height readouts, and
+	# this used to sit on top of them.
 	_pause_button.position = Vector2(
-		left, Platform.inset_top() + margin
+		right - side, Platform.inset_top() + margin
 	)
 
-	_shop_button.size = Vector2(side * 2.6, side)
+	# One row: going again on the left, the full upgrade screen on the right.
+	# Centring "Go again" made the two overlap on an upright phone.
+	_shop_button.size = Vector2(side * 2.2, side)
 	_shop_button.position = Vector2(
 		right - _shop_button.size.x, bottom - side
 	)
 
-	_again_button.size = Vector2(side * 2.8, side * 1.1)
-	_again_button.position = Vector2(
-		(view.x - _again_button.size.x) * 0.5, bottom - _again_button.size.y
-	)
+	_again_button.size = Vector2(side * 2.4, side)
+	_again_button.position = Vector2(left, bottom - side)
 
 	_hint.size = Vector2(view.x, tap)
-	_hint.position = Vector2(0.0, bottom - side - tap * 1.3)
-	_hint.add_theme_font_size_override("font_size", int(tap * 0.42))
+	_hint.position = Vector2(0.0, bottom - side - tap)
+	_hint.add_theme_font_size_override("font_size", UiTheme.FONT_BODY)
 
 
 # --- input -----------------------------------------------------------------

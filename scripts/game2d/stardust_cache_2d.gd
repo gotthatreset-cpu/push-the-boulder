@@ -23,6 +23,16 @@ var _bob: float = 0.0
 ## Metres either side that count as rolling over it.
 const PICKUP_RADIUS := 1.6
 
+# --- tools/blender/make_scenery.py: one cluster, turned right round
+const SHEET: Texture2D = preload("res://assets/sprites/crystal.png")
+const SHEET_TILE := Vector2(128.0, 128.0)
+const SHEET_FRAMES := 16
+const SHEET_COLUMNS := 4
+const SHEET_METRES := 1.2
+const SHEET_MEAN := 0.636
+const SHEET_PEAK := 0.782
+const GLOW := Color(0.78, 0.74, 1.0)
+
 
 static func make(new_id: int, new_amount: int) -> StardustCache2D:
 	var cache := StardustCache2D.new()
@@ -96,12 +106,15 @@ func _draw() -> void:
 	if taken:
 		return
 	var at := Vector2(0.0, -14.0 + sin(_bob) * 4.0)
-	draw_circle(at, 17.0, Color(0.78, 0.74, 1.0, 0.30))
-	# A four-pointed star: alternating long and short radii, which reads as a
-	# sparkle at any size without needing a texture.
-	var points := PackedVector2Array()
-	for i in 8:
-		var angle := TAU * float(i) / 8.0 - PI * 0.5
-		var r := 13.0 if i % 2 == 0 else 4.6
-		points.append(at + Vector2(cos(angle), sin(angle)) * r)
-	draw_colored_polygon(points, Color(0.90, 0.87, 1.0))
+	var pulse := 0.5 + 0.5 * sin(_bob * 1.3)
+	for ring in 4:
+		draw_circle(at, 14.0 + ring * 7.0 + pulse * 3.0, Color(GLOW, 0.10))
+
+	var frame := wrapi(int(_bob / TAU * 0.5 * SHEET_FRAMES), 0, SHEET_FRAMES)
+	var size := Vector2.ONE * SHEET_METRES * Slope.PIXELS_PER_METRE
+	draw_texture_rect_region(
+		SHEET, Rect2(at - size * 0.5, size),
+		Rect2(Vector2(frame % SHEET_COLUMNS, frame / SHEET_COLUMNS) * SHEET_TILE,
+			SHEET_TILE),
+		SpriteTint.for_colour(Color(0.80, 0.74, 1.0), SHEET_MEAN, SHEET_PEAK)
+	)

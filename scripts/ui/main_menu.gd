@@ -6,24 +6,25 @@ extends Control
 ##   Layout            VBoxContainer   (buttons built here)
 ##   SettingsHost      VBoxContainer   (the settings page, hidden)
 ##
-## The background is a slow drifting gradient rather than a render of the
-## mountain: a menu that has to load and simulate the whole world before it
-## will draw is a worse first impression than one that appears instantly.
+## The climb going on behind it is MenuBackdrop, which draws the game's sprite
+## sheets without loading the world.
 
 const WORLD_SCENE := "res://scenes/game/game.tscn"
 
 var _layout: VBoxContainer
+var _backdrop: MenuBackdrop
 var _settings_host: VBoxContainer
 var _settings: SettingsPanel
 var _slots_host: VBoxContainer
 var _slots: SaveSlotsPanel
-var _background: ColorRect
 var _continue_label: Label
-var _phase: float = 0.0
 
 
 func _ready() -> void:
-	_background = get_node_or_null("Background") as ColorRect
+	_backdrop = MenuBackdrop.new()
+	_backdrop.name = "Backdrop"
+	add_child(_backdrop)
+	move_child(_backdrop, 1)  # over the plain Background, under everything else
 	_layout = get_node_or_null("Layout") as VBoxContainer
 	_settings_host = get_node_or_null("SettingsHost") as VBoxContainer
 	_slots_host = get_node_or_null("SlotsHost") as VBoxContainer
@@ -44,14 +45,47 @@ func _ready() -> void:
 	_build_slots()
 	_show_menu()
 
+	get_viewport().size_changed.connect(_layout_pages)
+	Platform.safe_area_changed.connect(_on_safe_area_changed)
+	_layout_pages()
 
-func _process(delta: float) -> void:
-	# A slow wash across the background, so the menu is not a still image.
-	_phase += delta * 0.08
-	if _background != null:
-		_background.color = Color(0.05, 0.06, 0.09).lerp(
-			Color(0.12, 0.10, 0.14), 0.5 + 0.5 * sin(_phase)
-		)
+
+func _exit_tree() -> void:
+	if Platform.safe_area_changed.is_connected(_on_safe_area_changed):
+		Platform.safe_area_changed.disconnect(_on_safe_area_changed)
+
+
+func _on_safe_area_changed(_area: Rect2i) -> void:
+	_layout_pages()
+
+
+## Upright, the buttons are centred along the bottom, in reach of a thumb and
+## clear of the scene above. In landscape they stay where the .tscn puts them.
+func _layout_pages() -> void:
+	# The lists sit right over the scene, so it dims to let them be read.
+	_backdrop.modulate = Color.WHITE if _layout.visible else Color(0.3, 0.3, 0.34)
+	var portrait := Platform.is_portrait()
+	var view := get_viewport_rect().size
+	if portrait:
+		# Pinned by its bottom edge and left to grow upward. Measuring the
+		# height to position it does not work on the first pass: the wrapped
+		# subtitle has no width yet and claims to be a screen tall.
+		var half := minf(view.x - 56.0, 440.0) * 0.5
+		_layout.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		_layout.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_layout.offset_left = -half
+		_layout.offset_right = half
+		_layout.offset_bottom = -Platform.inset_bottom() - 28.0
+		_layout.offset_top = _layout.offset_bottom
+	else:
+		_layout.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+		_layout.grow_vertical = Control.GROW_DIRECTION_BOTH
+		_layout.offset_left = 110.0
+		_layout.offset_right = 590.0
+		_layout.offset_top = -230.0
+		_layout.offset_bottom = 230.0
+	for host: Control in [_settings_host, _slots_host]:
+		Platform.fit(host, Vector2(820.0, 1060.0 if portrait else 660.0), 30.0)
 
 
 # -------------------------------------------------------------------- pages
@@ -61,18 +95,21 @@ func _show_menu() -> void:
 	_settings_host.visible = false
 	_slots_host.visible = false
 	_refresh_continue()
+	_layout_pages()
 
 
 func _show_settings() -> void:
 	_layout.visible = false
 	_settings_host.visible = true
 	_slots_host.visible = false
+	_layout_pages()
 
 
 func _show_slots() -> void:
 	_layout.visible = false
 	_settings_host.visible = false
 	_slots_host.visible = true
+	_layout_pages()
 	if _slots != null:
 		_slots.refresh()
 
@@ -95,11 +132,15 @@ func _refresh_continue() -> void:
 
 func _build_menu() -> void:
 	for child: Node in _layout.get_children():
+		_layout.remove_child(child)
 		child.queue_free()
 
 	var title := Label.new()
-	title.text = "PUSH THE BOULDER"
+	# At this size the name is wider than an upright phone, so it breaks.
+	title.text = "PUSH THE\nBOULDER" if Platform.is_portrait() \
+		else "PUSH THE BOULDER"
 	title.add_theme_font_size_override("font_size", UiTheme.FONT_HUGE)
+	title.add_theme_constant_override("line_spacing", -12)
 	title.add_theme_color_override("font_color", UiTheme.TEXT)
 	_layout.add_child(title)
 
@@ -107,11 +148,10 @@ func _build_menu() -> void:
 		"It is a long way up, and the rock does not stay where you leave it."
 	)
 	subtitle.add_theme_font_size_override("font_size", UiTheme.FONT_LABEL)
+	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_layout.add_child(subtitle)
 
-	var rule := UiTheme.rule()
-	rule.custom_minimum_size = Vector2(430.0, 1.0)
-	_layout.add_child(rule)
+	_layout.add_child(UiTheme.rule())
 
 	var spacer := Control.new()
 	spacer.custom_minimum_size = Vector2(0.0, 18.0)
@@ -126,12 +166,13 @@ func _build_menu() -> void:
 
 	_button("Saves", _show_slots)
 	_button("Settings", _show_settings)
-	_button("Quit", func() -> void: get_tree().quit())
+	# Apps on a phone are not meant to close themselves.
+	if not Platform.is_handheld():
+		_button("Quit", func() -> void: get_tree().quit())
 
-	_layout.add_child(UiTheme.small(
-		"Sounds are CC0 where a recording was available, and synthesised in "
-		+ "code otherwise - see docs/STAGE6.md."
-	))
+	var credit := UiTheme.small("Sounds: CC0 recordings and synthesised effects.")
+	credit.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+	_layout.add_child(credit)
 
 
 func _build_settings() -> void:
@@ -156,7 +197,7 @@ func _build_settings() -> void:
 	var back := Button.new()
 	back.text = "Back"
 	back.focus_mode = Control.FOCUS_NONE
-	back.custom_minimum_size = Vector2(0.0, 40.0)
+	back.custom_minimum_size = Vector2(0.0, 50.0 if Platform.is_handheld() else 40.0)
 	back.pressed.connect(func() -> void:
 		AudioManager.click()
 		_show_menu()
@@ -170,7 +211,7 @@ func _build_slots() -> void:
 
 	_slots_host.add_child(UiTheme.title("Saves"))
 	_slots_host.add_child(UiTheme.body(
-		"Five separate climbs. Picking one loads it; your current one is saved first."
+		"Five separate climbs. Pick one to play it."
 	))
 	_slots_host.add_child(UiTheme.rule())
 
@@ -187,7 +228,7 @@ func _build_slots() -> void:
 	var back := Button.new()
 	back.text = "Back"
 	back.focus_mode = Control.FOCUS_NONE
-	back.custom_minimum_size = Vector2(0.0, 40.0)
+	back.custom_minimum_size = Vector2(0.0, 50.0 if Platform.is_handheld() else 40.0)
 	back.pressed.connect(func() -> void:
 		AudioManager.click()
 		_show_menu()
@@ -207,7 +248,7 @@ func _button(text: String, action: Callable) -> void:
 	var button := Button.new()
 	button.text = text
 	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(420.0, 46.0)
+	button.custom_minimum_size = Vector2(0.0, 54.0 if Platform.is_handheld() else 46.0)
 	button.add_theme_font_size_override("font_size", 19)
 	button.pressed.connect(func() -> void:
 		AudioManager.click()

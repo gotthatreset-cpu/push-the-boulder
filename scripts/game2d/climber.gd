@@ -29,9 +29,7 @@ extends Node2D
 ## Height from heel to the top of the head, in metres.
 @export var body_height: float = 1.78
 ## The figure's colour, and a darker one for the limbs on the far side.
-## A stickman is one colour; there is no skin or hair to pick out, and
-## nothing in the game set those anyway - Cosmetics.arm_colours() is a
-## leftover from the first-person build's viewmodel and reaches nothing.
+## A stickman is one colour, apart from any gloves he has bought.
 @export var cloth: Color = Color(0.42, 0.38, 0.52)
 @export var cloth_dark: Color = Color(0.30, 0.27, 0.38)
 
@@ -95,6 +93,11 @@ const SHEET_ORIGIN_X := 0.80
 ## Measured by pack_sheet.py. Re-render and these change.
 const SHEET_MEAN := 0.695
 const SHEET_PEAK := 0.796
+## The same frames with everything but the hands cut away, tinted with the
+## Gloves cosmetic and laid over the top.
+const GLOVE_SHEET: Texture2D = preload("res://assets/sprites/climber_gloves.png")
+const GLOVE_MEAN := 0.655
+const GLOVE_PEAK := 0.788
 
 ## What the sheet's baked hand position was derived from: the starter
 ## boulder's radius and GameWorld.climber_back_off. The hands are painted
@@ -249,10 +252,17 @@ func _draw_cycle(cycle: int, alpha: float) -> void:
 	var ppm := Slope.PIXELS_PER_METRE
 	# The tile's bottom edge is the ground - the Blender camera's frame
 	# starts at z = 0 - so this hangs the tile UP from the origin.
-	draw_texture_rect_region(SHEET, Rect2(
+	var place := Rect2(
 		-SHEET_ORIGIN_X * ppm, -SHEET_METRES.y * ppm,
 		SHEET_METRES.x * ppm, SHEET_METRES.y * ppm
-	), source, tint)
+	)
+	draw_texture_rect_region(SHEET, place, source, tint)
+
+	var worn := Cosmetics.arm_colours()
+	if bool(worn["gloved"]):
+		var glove := SpriteTint.for_colour(worn["glove"], GLOVE_MEAN, GLOVE_PEAK)
+		glove.a *= alpha
+		draw_texture_rect_region(GLOVE_SHEET, place, source, glove)
 
 
 # ---------------------------------------------------------- the fallback

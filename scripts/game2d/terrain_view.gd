@@ -6,9 +6,10 @@ extends Node2D
 ## without a renderer and why the two never disagree about where the ground
 ## is - there is exactly one answer and this asks for it.
 ##
-## ONLY THE VISIBLE SPAN IS DRAWN. The hill is unbounded, so every frame this
-## walks from a little behind the camera to a little ahead of it and builds a
-## polygon from the slope's own points. That is the 2D equivalent of the 3D
+## ONLY A SPAN ROUND THE CAMERA IS DRAWN, and it is drawn again each time the
+## camera has moved REDRAW_EVERY metres - well inside the spare at either end.
+## The hill is unbounded, so this walks from a little behind the camera to a
+## little ahead of it and builds a polygon from the slope's own points. That is the 2D equivalent of the 3D
 ## build's chunk streaming, and it is far simpler: no chunk cache, no freeing,
 ## no window - just a loop over the span you can see.
 
@@ -22,7 +23,18 @@ extends Node2D
 
 var slope: Slope = null
 ## Where the camera is looking, in metres along the hill.
-var focus_distance: float = 0.0
+##
+## Moving it is what gets the hill redrawn. Nothing did before: the span was
+## built when a zone began and never again, so about 45 m further on the rock
+## rolled off the end of the drawn ground into open sky.
+var focus_distance: float = 0.0:
+	set(value):
+		focus_distance = value
+		if absf(value - drawn_at) > REDRAW_EVERY:
+			queue_redraw()
+## The focus the current drawing was built around.
+var drawn_at: float = -INF
+const REDRAW_EVERY := 4.0
 
 var ground: Color = Color(0.36, 0.42, 0.26)
 var ground_deep: Color = Color(0.21, 0.24, 0.16)
@@ -34,6 +46,11 @@ var stone: Color = Color(0.55, 0.53, 0.50)
 ## How often a rock slot is actually filled. Set per zone: bare rock zones
 ## want a hillside strewn with it, a meadow wants the occasional one.
 var stone_density: float = 0.3
+## How often a place for a pine is filled, and what colour its needles are.
+var tree_density: float = 0.0
+var foliage: Color = Color(0.16, 0.30, 0.20)
+## Asked where the mud and ice are. Null draws none.
+var hazards: HazardField = null
 
 ## Tufts are placed from a fixed seed so they do not crawl as the camera
 ## moves - the thing that would instantly give away that this is redrawn
@@ -76,6 +93,24 @@ const STONE_TILE_METRES := 1.9
 const STONE_MEAN := 0.639
 const STONE_PEAK := 0.729
 
+# --- tools/blender/make_scenery.py
+const TREE_SEED := 77003
+const TREE_SPACING := 2.3
+const TREE_SHEET: Texture2D = preload("res://assets/sprites/trees.png")
+const TREE_TILE := Vector2(128.0, 256.0)
+const TREE_MEAN := 0.593
+const TREE_PEAK := 0.732
+
+const PATCH_TILE := Vector2(256.0, 64.0)
+const MUD_SHEET: Texture2D = preload("res://assets/sprites/mud.png")
+const MUD_MEAN := 0.606
+const MUD_PEAK := 0.711
+const MUD_COLOUR := Color(0.27, 0.19, 0.12)
+const ICE_SHEET: Texture2D = preload("res://assets/sprites/ice.png")
+const ICE_MEAN := 0.701
+const ICE_PEAK := 0.809
+const ICE_COLOUR := Color(0.70, 0.88, 0.97)
+
 
 func setup(new_slope: Slope) -> void:
 	slope = new_slope
@@ -96,13 +131,23 @@ func set_palette(
 	queue_redraw()
 
 
+func _ready() -> void:
+	# Quality changes how much scenery there is.
+	Settings.changed.connect(queue_redraw)
+
+
 func _draw() -> void:
 	if slope == null:
 		return
+	drawn_at = focus_distance
 	var from := maxf(focus_distance - span_behind, 0.0)
 	var to := focus_distance + span_ahead
 	if to <= from:
 		return
+
+	# --- pines, behind the hill they stand on ---
+	if tree_density > 0.0:
+		_draw_trees(from, to)
 
 	# --- the surface, sampled along the hill ---
 	var surface := PackedVector2Array()
@@ -139,6 +184,10 @@ func _draw() -> void:
 	# --- the surface line ---
 	draw_polyline(surface, surface_line, 3.0, true)
 
+	if hazards != null:
+		for patch: HazardField.Patch in hazards.patches_between(from, to):
+			_draw_patch(patch)
+
 	# --- tufts, OVER the surface line, because grass grows out of the soil ---
 	if tufted:
 		_draw_tufts(from, to)
@@ -166,7 +215,7 @@ func _draw_tufts(from: float, to: float) -> void:
 			continue
 		# Seed from the tuft's own index: same tuft, same look, forever.
 		rng.seed = TUFT_SEED + int(i) * 7919
-		if rng.randf() < 0.22:
+		if rng.randf() > 0.78 * Settings.detail():
 			continue
 		var at := d + rng.randf_range(-0.4, 0.4)
 		# A fraction of the tile's natural size. The tile is square and the
@@ -201,7 +250,7 @@ func _draw_stones(from: float, to: float) -> void:
 		# Drawn against the zone's density, NOT against a fixed chance, so a
 		# scree slope can be strewn with rock and a meadow can have one every
 		# twenty metres - from the same loop and the same grid.
-		if rng.randf() > stone_density:
+		if rng.randf() > stone_density * Settings.detail():
 			continue
 		var at := d + rng.randf_range(-1.2, 1.2)
 		# The rock fills about seven tenths of its tile, so this range is a
@@ -213,6 +262,80 @@ func _draw_stones(from: float, to: float) -> void:
 			at, STONE_TILE_METRES * rng.randf_range(0.26, 0.74),
 			rng.randf() < 0.5, tint
 		)
+
+
+## Pines along the skyline, in two rows.
+##
+## Drawn before the ground, so the hill hides their feet, and UPRIGHT rather
+## than along the normal like everything else here: grass follows the slope it
+## grows on, a tree grows at the sky. The terrain is added to the world before
+## the boulder and the climber, so these are always behind them.
+func _draw_trees(from: float, to: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	for row in 2:
+		var near := row == 1
+		var tint := SpriteTint.for_colour(
+			foliage if near else foliage.lerp(Color(0.55, 0.66, 0.70), 0.38),
+			TREE_MEAN, TREE_PEAK
+		)
+		for i in range(floori(from / TREE_SPACING), ceili(to / TREE_SPACING) + 1):
+			rng.seed = hash(Vector3i(i, row, TREE_SEED))
+			if i < 0 or rng.randf() > tree_density * Settings.detail():
+				continue
+			var d := (i + rng.randf_range(-0.4, 0.4)) * TREE_SPACING
+			var tall := rng.randf_range(3.0, 4.8) if near \
+				else rng.randf_range(2.2, 3.6)
+			var size := Vector2(tall * TREE_TILE.x / TREE_TILE.y, tall) \
+				* Slope.PIXELS_PER_METRE
+			var foot := Slope.to_pixels(
+				slope.point_at_distance(maxf(d, 0.0)) - Vector2(0.0, 0.25)
+			)
+			var variant := rng.randi() % 8
+			draw_texture_rect_region(
+				TREE_SHEET, Rect2(foot - Vector2(size.x * 0.5, size.y), size),
+				Rect2(Vector2(variant % 4, variant / 4) * TREE_TILE, TREE_TILE),
+				tint
+			)
+
+
+## A stretch of mud or ice.
+##
+## These always changed how the rock behaves and were never drawn, so the
+## Glacier's ice was something you could only discover by losing the boulder
+## on it. A skin along the surface shows exactly where it starts and stops -
+## the same two numbers the physics uses - and the rendered lumps and shards
+## on top say which of the two it is.
+func _draw_patch(patch: HazardField.Patch) -> void:
+	var icy := patch.kind == "ice"
+	var colour := ICE_COLOUR if icy else MUD_COLOUR
+	var above := PackedVector2Array()
+	var below := PackedVector2Array()
+	var steps := maxi(ceili((patch.to - patch.from) / 0.4), 4)
+	for i in steps + 1:
+		var t := float(i) / float(steps)
+		var d := lerpf(patch.from, patch.to, t)
+		var at := slope.point_at_distance(d)
+		var normal := slope.normal_at(d)
+		# Thick in the middle, gone at the ends.
+		var depth := sqrt(sin(clampf(t, 0.01, 0.99) * PI))
+		above.append(Slope.to_pixels(at + normal * 0.05 * depth))
+		below.append(Slope.to_pixels(at - normal * 0.24 * depth))
+	below.reverse()
+	draw_colored_polygon(above + below, colour)
+	draw_polyline(above, colour.lightened(0.35 if icy else 0.16), 2.5, true)
+
+	var tint := SpriteTint.for_colour(
+		colour, ICE_MEAN if icy else MUD_MEAN, ICE_PEAK if icy else MUD_PEAK
+	)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(patch.from)
+	var d := patch.from + 0.9
+	while d < patch.to - 0.7:
+		_draw_scatter(
+			ICE_SHEET if icy else MUD_SHEET, PATCH_TILE, 4, rng.randi() % 8,
+			d, rng.randf_range(1.4, 2.0), rng.randf() < 0.5, tint
+		)
+		d += rng.randf_range(1.1, 1.7)
 
 
 ## Draw one scatter tile standing on the hill at `distance`.

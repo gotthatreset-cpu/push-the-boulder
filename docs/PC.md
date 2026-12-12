@@ -26,7 +26,7 @@ to build it yourself.
 | `binary_format/embed_pck` | `true` | One file to hand to someone. With it off, the exe quits immediately if the `.pck` is not beside it, which is an easy way to ship a broken download. |
 | `application/icon` | `res://assets/icons/icon.ico` | Was empty, so the exe carried the stock Godot icon. |
 | `application/file_description` | "A 2D incremental game…" | Said *first-person* until 2026-12-11. It stopped being first-person at the 2D port; the string was simply left behind. |
-| `application/file_version` | `1.0.1.0` | Was empty, so Windows showed no version in the file properties. |
+| `application/file_version` | `1.1.0.0` | Was empty, so Windows showed no version in the file properties. |
 | `exclude_filter` | `…, *.ico` | The icon is read at export time; it does not need to ship inside the pack as well. |
 
 The `.ico` is generated from the 1024 px master, not drawn separately:
@@ -58,23 +58,9 @@ should, rather than being a check that always passes.
 
 ## Known, and not fixed
 
-**The anti-aliasing settings do nothing.** Launching the build prints:
-
-```
-WARNING: 2D MSAA is not yet supported for GLES3.
-WARNING: Screen-space AA is only available when using the Forward+ or Mobile renderer.
-```
-
-The game runs the Compatibility renderer everywhere, so
-`anti_aliasing/quality/msaa_2d` in `project.godot` is inert, and the hill's
-edges are still aliased despite a comment there claiming otherwise.
-
-Worse, `apply_quality()` in `autoload/settings.gd` is still the 3D version:
-it sets directional shadow resolution, `msaa_3d` and `screen_space_aa` on a
-game that has no 3D content. **The Quality option in the menu therefore does
-almost nothing**, and logs that warning every time it runs. Fixing it means
-deciding what quality should mean for a 2D game — probably 2D MSAA via a
-`SubViewport`, or simply removing the option.
+**No 2D anti-aliasing on desktop.** The Compatibility renderer has none. The
+Quality setting still changes how much scenery is drawn; on phones, which run
+the Mobile renderer, it sets 2D MSAA as well.
 
 Windows will show a SmartScreen warning the first time, because the exe is
 unsigned. Signing it needs a code-signing certificate, which is a paid thing

@@ -80,10 +80,18 @@ func _sync() -> void:
 	queue_redraw()
 
 
+## The boulder's own sheet, small and darker: it is the same kind of rock.
 func _draw() -> void:
-	var r := radius * Slope.PIXELS_PER_METRE
-	draw_circle(Vector2.ZERO, r, Color(0.38, 0.35, 0.33))
-	draw_circle(Vector2(r * 0.2, r * 0.18), r * 0.78, Color(0.29, 0.27, 0.25))
-	# One speck, rotated, so the spin is visible.
-	draw_circle(Vector2(cos(_spin), sin(_spin)) * r * 0.5, r * 0.2,
-		Color(0.48, 0.45, 0.42))
+	var frame := wrapi(
+		roundi(_spin / TAU * Boulder2D.SHEET_FRAMES), 0, Boulder2D.SHEET_FRAMES
+	)
+	var tile := Vector2.ONE * Boulder2D.SHEET_TILE
+	var half := radius * Slope.PIXELS_PER_METRE * Boulder2D.SPRITE_SPAN
+	draw_texture_rect_region(
+		Boulder2D.ROLL_SHEET, Rect2(-half, -half, half * 2.0, half * 2.0),
+		Rect2(Vector2(
+			frame % Boulder2D.SHEET_COLUMNS, frame / Boulder2D.SHEET_COLUMNS
+		) * tile, tile),
+		SpriteTint.for_colour(
+			Color(0.36, 0.33, 0.31), Boulder2D.SHEET_MEAN, Boulder2D.SHEET_PEAK)
+	)

@@ -2,7 +2,10 @@
 
 Run it as:
 
-    blender --background --python tools/blender/make_climber.py -- <outdir> [frames]
+    blender --background --python tools/blender/make_climber.py -- <outdir> [frames] [gloves]
+
+`gloves` renders the same 48 frames with everything but the hands cut out,
+which gives the engine a layer it can tint for the Gloves cosmetics.
 
 THE POSE MATHS IS THE GAME'S OWN, PORTED
 `climber.gd` already poses the figure: a lean that grows with effort, a stride
@@ -321,8 +324,10 @@ def _ball(at, radius: float, depth: float, material, parts: list) -> None:
     parts.append(ball)
 
 
-def build_figure(p: dict, material) -> list:
+def build_figure(p: dict, material, gloves: bool = False) -> list:
     parts: list = []
+    # A glove is a little bigger than the hand in it.
+    hand = HAND_R * (1.3 if gloves else 1.0)
     far = DEPTH
     near = -DEPTH
 
@@ -336,7 +341,8 @@ def build_figure(p: dict, material) -> list:
     _bone(p["shoulder"], p["far_elbow"], BONE_R, far, material, parts)
     _bone(p["far_elbow"], p["far_hand"], BONE_R, far, material, parts)
     _ball(p["far_elbow"], JOINT_R, far, material, parts)
-    _ball(p["far_hand"], HAND_R, far, material, parts)
+    _ball(p["far_hand"], hand, far, material, parts)
+    far_hand = parts[-1]
 
     # Spine and head on the centre plane.
     _bone(p["hip"], p["shoulder"], SPINE_R, 0.0, material, parts)
@@ -356,7 +362,12 @@ def build_figure(p: dict, material) -> list:
     _bone(p["shoulder"], p["near_elbow"], BONE_R, near, material, parts)
     _bone(p["near_elbow"], p["near_hand"], BONE_R, near, material, parts)
     _ball(p["near_elbow"], JOINT_R, near, material, parts)
-    _ball(p["near_hand"], HAND_R, near, material, parts)
+    _ball(p["near_hand"], hand, near, material, parts)
+    if gloves:
+        # Held out rather than hidden: the body still blocks a hand that is
+        # behind it, it just renders as nothing.
+        for part in parts:
+            part.is_holdout = part not in (far_hand, parts[-1])
     return parts
 
 
@@ -415,7 +426,7 @@ def configure_render(outdir: str) -> None:
     os.makedirs(outdir, exist_ok=True)
 
 
-def render_all(outdir: str, per_cycle: int) -> list:
+def render_all(outdir: str, per_cycle: int, gloves: bool) -> list:
     material = _material(0.58)
     paths = []
     index = 0
@@ -424,7 +435,8 @@ def render_all(outdir: str, per_cycle: int) -> list:
             # Phase from step/per_cycle, NOT step/(per_cycle - 1): the last
             # frame must not repeat the first or the loop stutters once per
             # cycle, which is the classic way to make a walk limp.
-            parts = build_figure(pose(cycle, step / float(per_cycle)), material)
+            parts = build_figure(
+                pose(cycle, step / float(per_cycle)), material, gloves)
             path = os.path.join(outdir, "frame_%03d.png" % index)
             bpy.context.scene.render.filepath = path
             bpy.ops.render.render(write_still=True)
@@ -447,7 +459,7 @@ def main() -> int:
     clear_scene()
     build_camera_and_lights()
     configure_render(outdir)
-    paths = render_all(outdir, per_cycle)
+    paths = render_all(outdir, per_cycle, "gloves" in args)
 
     print("RENDERED %d frames into %s" % (len(paths), outdir))
     print("CYCLES=%s FRAMES_PER_CYCLE=%d TILE=%dx%d COLUMNS=%d" % (

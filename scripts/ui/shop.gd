@@ -8,7 +8,8 @@ extends CanvasLayer
 ##       Header             HBoxContainer
 ##         Title            Label
 ##         Grit             Label
-##       Tabs               HBoxContainer   (buttons generated here)
+##         Close            Button
+##       Tabs               HFlowContainer  (buttons generated here)
 ##       Blurb              Label
 ##       Scroll             ScrollContainer
 ##         Rows             VBoxContainer   (rows generated here)
@@ -58,7 +59,7 @@ var _dim: ColorRect
 var _panel: PanelContainer
 var _title: Label
 var _grit_label: Label
-var _tabs: HBoxContainer
+var _tabs: HFlowContainer
 var _blurb: Label
 var _rows_box: VBoxContainer
 var _footer: Label
@@ -80,7 +81,7 @@ func _ready() -> void:
 	_panel = get_node_or_null("Panel") as PanelContainer
 	_title = get_node_or_null("Panel/Layout/Header/Title") as Label
 	_grit_label = get_node_or_null("Panel/Layout/Header/Grit") as Label
-	_tabs = get_node_or_null("Panel/Layout/Tabs") as HBoxContainer
+	_tabs = get_node_or_null("Panel/Layout/Tabs") as HFlowContainer
 	_blurb = get_node_or_null("Panel/Layout/Blurb") as Label
 	_rows_box = get_node_or_null("Panel/Layout/Scroll/Rows") as VBoxContainer
 	_footer = get_node_or_null("Panel/Layout/Footer") as Label
@@ -90,6 +91,7 @@ func _ready() -> void:
 		return
 
 	if _footer != null:
+		_footer.visible = not Platform.is_handheld()
 		_footer.text = "Tab or Esc to close    -    shift-click to buy as many levels as you can afford"
 
 	if _panel != null:
@@ -100,17 +102,29 @@ func _ready() -> void:
 			_panel.pivot_offset = _panel.size * 0.5
 		)
 
+	# The only way out on a phone, which has neither of the keys in the footer.
+	var close_button := get_node_or_null("Panel/Layout/Header/Close") as Button
+	if close_button != null:
+		close_button.pressed.connect(close)
+
+	get_viewport().size_changed.connect(_layout_panel)
+	Platform.safe_area_changed.connect(_on_safe_area_changed)
+
 	# The pause menu opens the shop by group rather than by path.
 	add_to_group("shop")
 
+	UiTheme.apply_to(self)
 	_build_tabs()
 	_build_rows()
+	_layout_panel()
 
 	EventBus.upgrade_purchased.connect(_on_upgrade_purchased)
 	visible = false
 
 
 func _exit_tree() -> void:
+	if Platform.safe_area_changed.is_connected(_on_safe_area_changed):
+		Platform.safe_area_changed.disconnect(_on_safe_area_changed)
 	if EventBus.upgrade_purchased.is_connected(_on_upgrade_purchased):
 		EventBus.upgrade_purchased.disconnect(_on_upgrade_purchased)
 
@@ -177,6 +191,32 @@ func _fade(_to: float) -> void:
 		tween.tween_property(_dim, "modulate:a", 1.0, 0.14)
 
 
+func _on_safe_area_changed(_area: Rect2i) -> void:
+	_layout_panel()
+
+
+## Fit the panel and everything in it with a fixed width to the screen.
+func _layout_panel() -> void:
+	var portrait := Platform.is_portrait()
+	if _title != null:
+		_title.add_theme_font_size_override("font_size", 23 if portrait else 30)
+	if _grit_label != null:
+		_grit_label.add_theme_font_size_override("font_size", 17 if portrait else 26)
+	for id: String in _tab_buttons:
+		(_tab_buttons[id] as Button).custom_minimum_size = \
+			Vector2(97.0 if portrait else 132.0, 38.0)
+	for id: String in _rows:
+		(_rows[id]["right"] as Control).custom_minimum_size.x = _side_width(190.0)
+	Platform.fit(_panel, Vector2(1450.0, 1060.0 if portrait else 716.0))
+	if _open:
+		_rebuild()
+
+
+## Width of a right-hand column: what it asks for, or what a phone can spare.
+func _side_width(wanted: float) -> float:
+	return minf(wanted, 124.0) if Platform.is_portrait() else wanted
+
+
 # ---------------------------------------------------------------------- build
 
 func _build_tabs() -> void:
@@ -210,6 +250,15 @@ func _add_tab(id: String, label: String, accent: Color) -> void:
 	button.add_theme_color_override("font_pressed_color", accent)
 	button.add_theme_color_override("font_hover_color", accent)
 	button.pressed.connect(_select_tree.bind(id))
+	# Stretch to fill the line, and give up the theme's wide side margins so
+	# four fit across an upright phone.
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+		var source := "hover" if state == "hover_pressed" else state
+		var box := UiTheme.theme.get_stylebox(source, "Button").duplicate()
+		box.content_margin_left = 5.0
+		box.content_margin_right = 5.0
+		button.add_theme_stylebox_override(state, box)
 	_tabs.add_child(button)
 	_tab_buttons[id] = button
 
@@ -275,13 +324,14 @@ func _make_row(up: Dictionary, accent: Color) -> Control:
 	left.add_child(desc)
 
 	var effect := Label.new()
+	effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	effect.add_theme_font_size_override("font_size", 14)
 	effect.add_theme_color_override("font_color", Color(0.72, 0.84, 0.72))
 	left.add_child(effect)
 
 	# --- right: cost and the button ---
 	var right := VBoxContainer.new()
-	right.custom_minimum_size = Vector2(190.0, 0.0)
+	right.custom_minimum_size = Vector2(_side_width(190.0), 0.0)
 	right.alignment = BoxContainer.ALIGNMENT_CENTER
 	right.add_theme_constant_override("separation", 4)
 	columns.add_child(right)
@@ -311,6 +361,7 @@ func _make_row(up: Dictionary, accent: Color) -> Control:
 		"cost": cost,
 		"eta": eta,
 		"buy": buy,
+		"right": right,
 		"tree": String(up["tree"]),
 	}
 	return frame
@@ -517,6 +568,7 @@ func _build_legend_panel() -> void:
 		label.text = "%s     %s" % [
 			CampManager.name_of(i), Num.format_height(CampManager.altitude_of(i))
 		]
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.add_theme_font_size_override("font_size", 15)
 		label.add_theme_color_override(
@@ -527,7 +579,8 @@ func _build_legend_panel() -> void:
 
 		var pick := Button.new()
 		pick.focus_mode = Control.FOCUS_NONE
-		pick.custom_minimum_size = Vector2(150.0, 30.0)
+		pick.custom_minimum_size = Vector2(_side_width(150.0), 30.0)
+		pick.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		if not CampManager.is_unlocked(i):
 			pick.text = CampManager.lock_reason(i)
 			pick.disabled = true
@@ -588,7 +641,8 @@ func _build_boulder_panel() -> void:
 
 		var pick := Button.new()
 		pick.focus_mode = Control.FOCUS_NONE
-		pick.custom_minimum_size = Vector2(170.0, 32.0)
+		pick.custom_minimum_size = Vector2(_side_width(170.0), 32.0)
+		pick.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		if not unlocked:
 			pick.text = BoulderCatalog.lock_reason(id)
 			pick.disabled = true
@@ -682,7 +736,8 @@ func _build_cosmetics_panel() -> void:
 
 			var button := Button.new()
 			button.focus_mode = Control.FOCUS_NONE
-			button.custom_minimum_size = Vector2(170.0, 30.0)
+			button.custom_minimum_size = Vector2(_side_width(170.0), 30.0)
+			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			if worn:
 				button.text = "Worn"
 				button.disabled = true
@@ -761,7 +816,8 @@ func _build_achievements_panel() -> void:
 
 			var right := Label.new()
 			right.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			right.custom_minimum_size = Vector2(170.0, 0.0)
+			right.custom_minimum_size = Vector2(_side_width(170.0), 0.0)
+			right.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			right.add_theme_font_size_override("font_size", 13)
 			if earned:
 				right.text = Achievements.reward_text(id)
@@ -856,7 +912,7 @@ func _stat_block(heading: String, accent: Color, rows: Array) -> void:
 		var value := Label.new()
 		value.text = String(pair[1])
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		value.custom_minimum_size = Vector2(200.0, 0.0)
+		value.custom_minimum_size = Vector2(_side_width(200.0), 0.0)
 		value.add_theme_font_size_override("font_size", 15)
 		value.add_theme_color_override("font_color", Color(0.90, 0.88, 0.84))
 		row.add_child(value)

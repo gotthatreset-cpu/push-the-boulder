@@ -43,6 +43,7 @@ func _build_row(index: int) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	frame.add_child(row)
+	var portrait := Platform.is_portrait()
 
 	# --- left: what is in it ---
 	var column := VBoxContainer.new()
@@ -85,6 +86,7 @@ func _build_row(index: int) -> Control:
 			detail.text += "   %d Legend" % legend
 	else:
 		detail.text = "Empty"
+	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(detail)
 
 	if exists and int(summary["saved_unix"]) > 0:
@@ -94,14 +96,19 @@ func _build_row(index: int) -> Control:
 		when.add_theme_color_override("font_color", UiTheme.TEXT_FAINT)
 		column.add_child(when)
 
-	# --- right: the buttons ---
+	# --- right: the buttons, stacked when the screen is upright ---
+	var buttons: BoxContainer = VBoxContainer.new() if portrait \
+		else HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 6 if portrait else 14)
+	row.add_child(buttons)
+
 	var play := Button.new()
 	play.text = "Continue" if exists else "New climb"
 	play.focus_mode = Control.FOCUS_NONE
-	play.custom_minimum_size = Vector2(150.0, 38.0)
+	play.custom_minimum_size = Vector2(116.0 if portrait else 150.0, 38.0)
 	play.pressed.connect(_on_play_pressed.bind(index))
 	play.mouse_entered.connect(AudioManager.hover)
-	row.add_child(play)
+	buttons.add_child(play)
 
 	var erase := Button.new()
 	erase.focus_mode = Control.FOCUS_NONE
@@ -116,7 +123,7 @@ func _build_row(index: int) -> Control:
 	else:
 		erase.text = "Erase"
 	erase.pressed.connect(_on_erase_pressed.bind(index))
-	row.add_child(erase)
+	buttons.add_child(erase)
 
 	return frame
 

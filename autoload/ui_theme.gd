@@ -58,6 +58,19 @@ func _ready() -> void:
 	get_tree().root.theme = theme
 	# And to scenes loaded later - change_scene_to_file replaces the current
 	# scene but not the root, so this only needs doing once.
+	#
+	# EXCEPT through a CanvasLayer. A Control only inherits from a parent that
+	# is itself a Control or a Window, and the HUD, shop, pause menu and touch
+	# buttons all hang off CanvasLayers inside a Node2D - so they call
+	# apply_to() themselves. Without it every in-game button wore Godot's
+	# default grey and "Buy" did not look like something you could press.
+
+
+## Give the theme to every Control directly under a CanvasLayer.
+func apply_to(layer: CanvasLayer) -> void:
+	for child: Node in layer.get_children():
+		if child is Control:
+			(child as Control).theme = theme
 
 
 # ------------------------------------------------------------------- building

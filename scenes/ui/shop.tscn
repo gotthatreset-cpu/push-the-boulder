@@ -67,9 +67,15 @@ text = "0 Grit"
 horizontal_alignment = 2
 vertical_alignment = 1
 
-[node name="Tabs" type="HBoxContainer" parent="Panel/Layout"]
+[node name="Close" type="Button" parent="Panel/Layout/Header"]
 layout_mode = 2
-theme_override_constants/separation = 8
+focus_mode = 0
+text = "Close"
+
+[node name="Tabs" type="HFlowContainer" parent="Panel/Layout"]
+layout_mode = 2
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 6
 
 [node name="Blurb" type="Label" parent="Panel/Layout"]
 layout_mode = 2

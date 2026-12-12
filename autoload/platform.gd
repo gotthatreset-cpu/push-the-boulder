@@ -24,17 +24,22 @@ signal safe_area_changed(area: Rect2i)
 var force_touch: bool = false: set = _set_force_touch
 
 
-## Logical width the UI is laid out in, in viewport units, once scaled.
+## The canvas the UI is laid out on, which depends on how the window is held.
 ##
-## NOT AN AESTHETIC CHOICE - it is dictated by the widest thing the UI
-## contains. The menu buttons carry a hard custom_minimum_size of 420 units
-## and the title rule is 430, so a design width of 430 left literally no room
-## for margins and pushed the title off the side of the screen. 560 fits the
-## button column with room either side.
+## The project stretches a fixed base size onto the screen with aspect
+## "expand". One base cannot serve both shapes: 1600x900 on an upright phone
+## scales by WIDTH, so every label comes out at about a third of its size.
+## That is what shipped in 1.0.0 and 1.0.1 - this file still described a
+## portrait base that the 2D conversion had replaced.
 ##
-## On a 375 pt phone at 2x this makes the smallest 13-unit font about 17
-## device pixels, which is comfortably readable.
-const DESIGN_SHORT_AXIS := 560.0
+## 500 wide makes the 13-unit small font about 10 pt on an iPhone and the
+## body font about 12. It is also the width every panel has to fit inside.
+const LANDSCAPE_BASE := Vector2i(1600, 900)
+const PORTRAIT_BASE := Vector2i(500, 900)
+
+## Pretend to have an iPhone's Dynamic Island and home indicator, so the
+## inset handling can be looked at on a monitor. --notch on the command line.
+var fake_notch: bool = false
 
 
 func _ready() -> void:
@@ -52,6 +57,7 @@ func _ready() -> void:
 	if OS.get_cmdline_args().has("--touch-preview") 			or OS.get_cmdline_user_args().has("--touch-preview"):
 		touch = true
 		force_touch = true
+	fake_notch = OS.get_cmdline_user_args().has("--notch")
 
 	_apply_ui_scale()
 	_refresh_safe_area()
@@ -63,20 +69,40 @@ func _on_resized() -> void:
 	_refresh_safe_area()
 
 
-## The UI is scaled by Godot's own stretch, not here.
-##
-## There WAS a content_scale_factor applied here, and it was a mistake: the
-## project already stretches a fixed design size onto the screen, so scaling
-## the Control layer on top of that meant two mechanisms resizing the same UI
-## against each other. The result on a phone was a menu both too large and
-## clipped at the same time.
-##
-## The design size is now portrait (720x1280), which is what the stretch
-## needs to produce a sensible phone layout, and this is left at 1.0.
+## Pick the base for the window's shape. Godot's own stretch does the rest.
 func _apply_ui_scale() -> void:
 	var root := get_tree().root
-	if root != null:
-		root.content_scale_factor = 1.0
+	if root == null:
+		return
+	var wanted := PORTRAIT_BASE if root.size.y > root.size.x else LANDSCAPE_BASE
+	if root.content_scale_size != wanted:
+		root.content_scale_size = wanted
+
+
+## Is this a phone or tablet, rather than a desktop that happens to have a
+## touchscreen? Decides which settings and buttons make sense to offer: a
+## touch laptop still has a window, a keyboard and a desktop to quit to.
+func is_handheld() -> bool:
+	return force_touch or OS.has_feature("mobile") \
+		or OS.has_feature("web_ios") or OS.has_feature("web_android")
+
+
+## Is the screen taller than it is wide?
+func is_portrait() -> bool:
+	var view := get_viewport().get_visible_rect().size
+	return view.y > view.x
+
+
+## Centre a panel in the safe area, no bigger than `largest`, shrinking to
+## leave `margin` round the edge on a screen that cannot hold it.
+func fit(control: Control, largest: Vector2, margin: float = 12.0) -> void:
+	if control == null:
+		return
+	var room := Rect2(safe_area).grow(-margin)
+	var size := largest.min(room.size)
+	control.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	control.size = size
+	control.position = room.get_center() - size * 0.5
 
 
 func _set_force_touch(value: bool) -> void:
@@ -119,6 +145,15 @@ func _refresh_safe_area() -> void:
 
 	if not touch:
 		_set_area(fallback)
+		return
+
+	if fake_notch:
+		# An iPhone 15: 59 pt at the top and 34 at the bottom, of 852.
+		var top := roundi(view_size.y * 59.0 / 852.0)
+		var bottom := roundi(view_size.y * 34.0 / 852.0)
+		_set_area(Rect2i(
+			0, top, roundi(view_size.x), roundi(view_size.y) - top - bottom
+		))
 		return
 
 	var raw := DisplayServer.get_display_safe_area()
@@ -168,14 +203,19 @@ func inset_right() -> int:
 	return maxi(width - (safe_area.position.x + safe_area.size.x), 0)
 
 
-## A comfortable tap target. Apple's own guidance is 44 points; this is in
-## viewport pixels, scaled from the window so it stays a thumb's width.
+## A comfortable tap target: Apple's 44 points, in viewport units.
+##
+## Points, not device pixels. This used to compare against the pixel height,
+## which on a 3x phone made a "44" that was really about 15 points and was
+## then clamped back up - so the buttons never grew at all.
 func tap_size() -> float:
-	var viewport := get_viewport()
-	if viewport == null or not touch:
+	if not touch:
 		return 44.0
-	var screen := DisplayServer.window_get_size()
-	if screen.y <= 0:
-		return 44.0
-	var scale := viewport.get_visible_rect().size.y / float(screen.y)
-	return maxf(44.0 * scale, 44.0)
+	var view := get_viewport().get_visible_rect().size
+	var screen := Vector2(DisplayServer.window_get_size())
+	var density := DisplayServer.screen_get_scale()
+	if screen.x <= 0.0 or density <= 1.0:
+		# No point size to be had (a desktop preview): assume a phone, 393 pt.
+		return maxf(44.0 * minf(view.x, view.y) / 393.0, 44.0) \
+			if is_portrait() else 44.0
+	return maxf(44.0 * density * view.x / screen.x, 44.0)

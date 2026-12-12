@@ -196,8 +196,8 @@ func equip(id: String) -> bool:
 
 # ------------------------------------------------------------- applied values
 
-## Skin and glove colours for the viewmodel arms, as Stage 1's
-## ViewmodelArms.apply_gear() expects. An empty glove colour means bare hands.
+## Skin and glove colours. The climber tints his glove layer with the second;
+## an empty one means bare hands.
 func arm_colours() -> Dictionary:
 	var item := definition(equipped_in("gloves"))
 	var skin := Color(0.78, 0.56, 0.44)

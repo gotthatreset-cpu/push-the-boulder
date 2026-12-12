@@ -171,11 +171,13 @@ renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="mobile"
 renderer/rendering_method.web="gl_compatibility"
 
-; MSAA on the 2D buffer, not the 3D one. msaa_3d was left over from the
-; first-person build and did nothing after the port - the hill's edges were
-; aliased and the setting that would have fixed them was pointed at a
-; renderer the game no longer uses.
-anti_aliasing/quality/msaa_2d=2
+; Off here because Settings.apply_quality() turns it on. The Compatibility
+; renderer has no 2D MSAA and logs a warning at every launch if it is asked
+; for from this file; phones use the Mobile renderer, which does.
+anti_aliasing/quality/msaa_2d=0
+; Linear with mipmaps. The sheets are drawn at anything down to a tenth of
+; their size, and without mipmaps fine grass shimmers as it scrolls.
+textures/canvas_textures/default_texture_filter=2
 
 ; THIS IS WHAT BLOCKED THE iOS EXPORT, and it cost hours to find.
 ;
