@@ -59,9 +59,12 @@ SHIN = 0.238
 ## the live values - if either drifts, the baked hands stop meeting the rock
 ## and nothing about a sprite would otherwise say so.
 ROCK_RADIUS = 1.35
-BACK_OFF = 1.0
+BACK_OFF = 0.85
 ## Climber.GRIP_BITE: how far the hands press into the stone.
-GRIP_BITE = 0.14
+GRIP_BITE = 0.18
+## Climber.NEAR_AIM / FAR_AIM: the body heights the two hands aim from.
+NEAR_AIM = 0.58
+FAR_AIM = 0.46
 
 
 def shoulder_at(lean: float):
@@ -73,7 +76,7 @@ def shoulder_at(lean: float):
     )
 
 
-def hand_target(lean: float):
+def hand_target(lean: float, aim: float = NEAR_AIM):
     """Where the game's IK puts the hands, derived the same way it is.
 
     This went wrong twice and both mistakes are worth keeping written down,
@@ -98,7 +101,7 @@ def hand_target(lean: float):
     shoulder the arm really hangs from.
     """
     centre = (ROCK_RADIUS + BACK_OFF, ROCK_RADIUS)
-    chest = (0.0, BODY_HEIGHT * 0.58)
+    chest = (0.0, BODY_HEIGHT * aim)
     toward = (centre[0] - chest[0], centre[1] - chest[1])
     span = math.hypot(*toward)
     bite = ROCK_RADIUS - GRIP_BITE
@@ -221,8 +224,13 @@ def pose(cycle: str, t: float) -> dict:
     front_knee = solve_joint(hip, front_foot, h * THIGH, h * SHIN, -1.0)
     back_knee = solve_joint(hip, back_foot, h * THIGH, h * SHIN, -1.0)
 
-    if standing:
-        # The rock is gone: arms hang, with a slow sway so the idle breathes.
+    if cycle != "push":
+        # Only the push cycle grips the rock.
+        #
+        # rest used to reach for it too, and could not get there: with the
+        # lean mostly gone the shoulder sits back far enough that the arms
+        # clamp a quarter of a metre SHORT, so he stood stiff-armed at thin
+        # air. He is resting - he has let go - so the arms come down.
         # Forward of the hip, not flat against it: arms tucked into the
         # silhouette read as a figure with no arms at all once he is a
         # hundred pixels tall.
@@ -234,8 +242,11 @@ def pose(cycle: str, t: float) -> dict:
         # Moving them with the surge would slide the grip along the stone and
         # undo the whole point of the push. The far hand's small offset is
         # the one climber.gd uses, so the two arms do not overlap exactly.
-        near_hand = hand_target(lean)
-        far_hand = (near_hand[0] - 0.09, near_hand[1] - 0.11)
+        # Both projected ONTO the rock, from two body heights. Offsetting
+        # the far hand from the near one in free space - which is what this
+        # did - slid it off the curve and left it hanging in the gap.
+        near_hand = hand_target(lean, NEAR_AIM)
+        far_hand = hand_target(lean, FAR_AIM)
 
     far_shoulder = (shoulder[0], shoulder[1] - 0.02)
     far_elbow = solve_joint(far_shoulder, far_hand, h * UPPER_ARM, h * FOREARM, 1.0)
@@ -439,12 +450,17 @@ def main() -> int:
     print("RENDERED %d frames into %s" % (len(paths), outdir))
     print("CYCLES=%s FRAMES_PER_CYCLE=%d TILE=%dx%d COLUMNS=%d" % (
         ",".join(CYCLES), per_cycle, TILE[0], TILE[1], COLUMNS))
-    for lean, name in ((1.0, "push"), (0.14, "rest")):
-        hands = hand_target(lean)
-        shoulder = shoulder_at(lean)
-        print("%s: shoulder=%.3f,%.3f hands=%.3f,%.3f  ahead of shoulder=%+.3f"
-              % (name, shoulder[0], shoulder[1], hands[0], hands[1],
-                 hands[0] - shoulder[0]))
+    # Only the push cycle grips the rock, so only it is measured against the
+    # rock. Printing rest's grip points too was actively misleading: they
+    # were a quarter of a metre off the stone and the pose does not use them.
+    centre = (ROCK_RADIUS + BACK_OFF, ROCK_RADIUS)
+    shoulder = shoulder_at(1.0)
+    for aim, which in ((NEAR_AIM, "near"), (FAR_AIM, "far ")):
+        hx, hy = hand_target(1.0, aim)
+        off = math.hypot(centre[0] - hx, centre[1] - hy) - ROCK_RADIUS
+        print("push %s hand=%.3f,%.3f  ahead of shoulder=%+.3f  "
+              "surface offset=%+.3f m (negative = into the rock)"
+              % (which, hx, hy, hx - shoulder[0], off))
     print("TILE_METRES=%.2fx%.2f ORIGIN_X=%.2f BACK_OFF=%.2f" % (
         TILE_METRES[0], TILE_METRES[1], ORIGIN_X, BACK_OFF))
     return 0

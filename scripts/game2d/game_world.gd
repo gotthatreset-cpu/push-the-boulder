@@ -38,10 +38,15 @@ signal run_summary(peak_height: float, grit_earned: float)
 ## shoulder against the stone with his hands tucked under his chin. He was
 ## pushing the boulder with his upper body.
 ##
-## With the clamp fixed to measure from the leaning shoulder, 1.0 m puts his
-## hands out in front on the rock face with the arms nearly straight, which
-## is what pushing something looks like.
-@export var climber_back_off: float = 1.0
+## With the clamp fixed to measure from the leaning shoulder, 1.0 m put his
+## hands out in front with the arms nearly straight. That was right in
+## principle and still a few centimetres short in practice: at full stretch
+## the hands reached the nominal sphere but not the DRAWN rock, whose lumpy
+## silhouette dips inside it. Measured gap, 0.11 m.
+##
+## 0.85 m closes it and leaves the arms a little bend instead of locking
+## them straight, which looks like bracing rather than reaching.
+@export var climber_back_off: float = 0.85
 
 @export_group("Flow")
 @export var restart_delay: float = 2.6

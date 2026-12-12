@@ -92,14 +92,34 @@ const SHEET_PEAK := 0.796
 ## boulder's radius and GameWorld.climber_back_off. The hands are painted
 ## into the sheet, so if either of these moves the hands stop meeting the
 ## rock and NOTHING about the sprite would say so. validate checks the pair.
-## How far the hands press INTO the rock. Hands that stop exactly on the
-## surface leave a hairline of sky between fist and stone, and at this zoom
-## that reads as not touching it. Everything that grips something overlaps
-## it slightly.
-const GRIP_BITE := 0.14
+## How far the hands press INTO the rock, measured against its NOMINAL
+## radius - the sphere the physics uses.
+##
+## Larger than it sounds like it should be, for a reason worth writing down.
+## The drawn boulder is not that sphere: it is a lumpy Blender render whose
+## silhouette dips well inside the nominal radius in places, and rolls, so
+## which places changes every frame. A hand placed exactly on the nominal
+## sphere was measured 5 px - about 0.11 m - clear of the DRAWN edge.
+##
+## Going deep is safe here and shallow is not, because the climber is added
+## to the scene after the boulder and therefore draws on top of it: a hand
+## inside the stone is still visible and simply reads as pressed against it,
+## while a hand outside hangs in the sky with nothing under it.
+const GRIP_BITE := 0.18
+
+## Heights up the body, as fractions of it, that the two hands aim from.
+##
+## Two hands on a boulder sit at two different heights, and aiming them from
+## the chest and from the waist is what produces that. The far hand used to
+## be the near hand plus a flat (-0.09, -0.11) in free space - which, because
+## the rock's surface curves away, moved it OFF the stone and left it
+## hanging in the gap. Both are projected onto the rock itself now.
+const NEAR_AIM := 0.58
+const FAR_AIM := 0.46
+
 
 const SPRITE_ROCK_RADIUS := 1.35
-const SPRITE_BACK_OFF := 1.0
+const SPRITE_BACK_OFF := 0.85
 
 ## Below this effort he is coasting behind the rock rather than driving it.
 const PUSH_EFFORT := 0.35
@@ -272,11 +292,13 @@ func _draw_figure() -> void:
 	var front_knee := _solve_joint(hip, front_foot, h * THIGH, h * SHIN, -1.0)
 	var back_knee := _solve_joint(hip, back_foot, h * THIGH, h * SHIN, -1.0)
 
-	var local_hands := _local_hand_target(h)
-	# Offset enough that BOTH hands are visible on the rock. At the old
-	# (-0.03, -0.05) the far arm hid exactly behind the near one and the
-	# figure looked like he was shoving one-handed.
-	var far_hands := local_hands + Vector2(-0.09, -0.11)
+	# Only a figure that is actually driving grips the rock. Resting, he has
+	# let go, and reaching for it from a shoulder that can no longer get
+	# there just leaves him stiff-armed at thin air.
+	var gripping := effort >= PUSH_EFFORT and not slipping
+	var local_hands := _local_hand_target(h) if gripping else _idle_hand(h, 0.0)
+	var far_hands := hand_on_rock(h, FAR_AIM) if gripping \
+		else _idle_hand(h, -0.05)
 	var far_shoulder := shoulder_mid + Vector2(0.0, -0.02)
 	var far_elbow := _solve_joint(
 		far_shoulder, far_hands, h * UPPER_ARM, h * FOREARM, 1.0
@@ -312,6 +334,24 @@ func _draw_figure() -> void:
 ## a metre further forward, so the clamp pulled the hands roughly that far
 ## short and they ended up BEHIND the leading shoulder.
 func _local_hand_target(h: float) -> Vector2:
+	return hand_on_rock(h, NEAR_AIM)
+
+
+## Hands when he is NOT holding the rock: forward of the hip, swinging with
+## the stride. Forward rather than flat against the body, because arms tucked
+## into the silhouette read as a figure with no arms at all once he is only a
+## hundred pixels tall.
+func _idle_hand(h: float, back: float) -> Vector2:
+	return Vector2(0.26 + back + sin(_stride) * 0.022, h * 0.42)
+
+
+## A grip point on the rock, aimed from `aim` of the way up the body.
+##
+## The aim height is what decides WHERE on the curve the hand lands: aiming
+## from the chest finds a point high on the near face, aiming from the hip
+## finds one lower down. Running it twice is how both hands end up on the
+## stone at sensible, different heights.
+func hand_on_rock(h: float, aim: float) -> Vector2:
 	var shoulder := shoulder_at(h, _lean)
 	var reach := h * (UPPER_ARM + FOREARM)
 	# Nothing to push: hands out in front, where they would be on a rock.
@@ -321,7 +361,7 @@ func _local_hand_target(h: float) -> Vector2:
 	var centre := to_local(Slope.to_pixels(rock_centre)) / Slope.PIXELS_PER_METRE
 	# to_local gives screen-space (y down); flip back to metres-space.
 	centre.y = -centre.y
-	var toward := centre - Vector2(0.0, h * 0.58)
+	var toward := centre - Vector2(0.0, h * aim)
 	if toward.length() < 0.001:
 		return idle
 	var grip := centre - toward.normalized() \

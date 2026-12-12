@@ -2394,12 +2394,29 @@ func _check_baked_pose() -> void:
 	var centre := climber.to_local(Slope.to_pixels(climber.rock_centre)) \
 		/ Slope.PIXELS_PER_METRE
 	centre.y = -centre.y
-	var into := centre.distance_to(hands)
-	_ok(
-		into <= radius,
-		"the hands are ON the rock, not short of it (%.2f m from centre, radius %.2f)"
-			% [into, radius]
-	)
+	# BOTH hands, against the rock's NOMINAL radius.
+	#
+	# The window is entirely below zero, which looks wrong until you know
+	# why: the drawn boulder is a lumpy render whose silhouette dips inside
+	# the nominal sphere, measured at about 0.11 m where the hands land. A
+	# hand sitting exactly ON the nominal sphere is therefore still visibly
+	# clear of the stone. It has to be well inside to touch what is drawn.
+	#
+	# The far hand used to be the near one plus a flat offset in free space,
+	# which - because the surface curves away - slid it off the rock, and a
+	# check that only looked at the near hand could not see that.
+	for pair: Array in [
+		[climber.hand_on_rock(h, Climber.NEAR_AIM), "near"],
+		[climber.hand_on_rock(h, Climber.FAR_AIM), "far"],
+	]:
+		var at := pair[0] as Vector2
+		var which := String(pair[1])
+		var gap := centre.distance_to(at) - radius
+		_ok(
+			gap <= -0.08 and gap >= -0.30,
+			"the %s hand presses into the rock face (%+.3f m, wanted -0.08 to -0.30)"
+				% [which, gap]
+		)
 	climber.queue_free()
 	slope.queue_free()
 	await get_tree().process_frame

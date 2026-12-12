@@ -203,6 +203,45 @@ hairline of sky between fist and stone.
 
 ![The climber pushing](shots/climber-push.jpg)
 
+### Then the hands were still wrong, twice more
+
+Fixing the aim and the clamp got the arms pointing the right way. On a phone,
+at the size the figure actually appears, two more faults were obvious:
+
+**The far hand floated.** It was placed as the near hand plus a flat
+`(-0.09, -0.11)` in free space. Because the rock's surface curves away, an
+offset in free space moves a point OFF the sphere - so that hand hung in the
+gap with nothing under it. Both hands are projected onto the rock now, aimed
+from two different body heights (chest and waist), which is also what makes
+them sit at two believable heights instead of one on top of the other.
+
+**Resting, he reached for a rock he could not touch.** The `rest` cycle still
+aimed at the stone, but with the lean mostly gone the shoulder sits far
+enough back that the arms clamp about a quarter of a metre short - a figure
+standing stiff-armed at thin air. He has let go when he is resting, so the
+arms come down and swing with the stride.
+
+### The drawn rock is not the sphere the maths uses
+
+The last gap was not a bug in the pose at all. The hands were landing exactly
+on the nominal 1.35 m sphere, and were still measurably clear of the stone:
+**5 px, about 0.11 m**, counted off a screenshot. The drawn boulder is a
+lumpy Blender render whose silhouette dips inside its nominal radius, and it
+rolls, so which parts dip changes every frame.
+
+So `GRIP_BITE` is 0.18 m - far more than "just enough to overlap" - and he
+stands 0.85 m back rather than 1.0 m, because at 1.0 m his arms were already
+at full stretch and could not have reached further however deep the bite.
+
+Going deep is safe and going shallow is not, and the reason is draw order:
+the climber is added after the boulder, so he draws **on top** of it. A hand
+inside the stone is still drawn, and reads as pressed against it. A hand
+outside it hangs in the sky.
+
+`validate` checks both hands land between 0.08 m and 0.30 m inside the
+nominal sphere. The window being entirely below zero looks wrong until you
+know the paragraph above, which is why it is written next to the check.
+
 ### His hands are painted into the sheet
 
 Every other sprite is placed by the engine at run time. His are not: the
