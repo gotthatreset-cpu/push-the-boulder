@@ -24,7 +24,7 @@ const DATA_PATH := "res://data/upgrades.json"
 ## var on GameState; tools/validate.gd checks that.
 const STAT_NAMES: Array[String] = [
 	"push_force_mult",
-	"steer_force_mult",
+	"slip_danger_mult",
 	"push_height_bias",
 	"stamina_max",
 	"stamina_drain_mult",
@@ -53,6 +53,7 @@ const STAT_CLAMPS: Dictionary = {
 	"second_wind_chance": Vector2(0.0, 0.8),
 	"slip_resistance": Vector2(0.0, 0.9),
 	"slip_severity_mult": Vector2(0.15, 1.0),
+	"slip_danger_mult": Vector2(0.2, 1.0),
 	"stamina_drain_mult": Vector2(0.2, 2.0),
 	"reach": Vector2(0.8, 1.9),
 	"push_walk_speed": Vector2(0.5, 6.0),

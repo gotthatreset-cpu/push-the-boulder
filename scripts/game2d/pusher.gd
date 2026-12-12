@@ -36,6 +36,9 @@ extends Node
 ## an auto-pusher that drives itself into the slip band would spend the whole
 ## run dropping the rock. Resting at 0.22 means the automatic climber never
 ## causes its own slips - ice and hazards still do.
+##
+## Both are the starting values. Upgrades lower the two together, through
+## danger_ratio() and rest_ratio().
 @export var auto_rest_ratio: float = 0.22
 ## Push again once stamina has come back this far.
 ##
@@ -85,6 +88,18 @@ func stamina_ratio() -> float:
 
 func is_pushing() -> bool:
 	return _pushing
+
+
+## Share of stamina below which the hands start to slip, upgrades included.
+func danger_ratio() -> float:
+	return slip_danger_ratio * GameState.slip_danger_mult
+
+
+## Where he stops to rest on his own: always the same margin above the danger.
+## Without this a lower danger line would change nothing in normal play, since
+## he never climbs far enough down the bar on his own to reach it.
+func rest_ratio() -> float:
+	return danger_ratio() + (auto_rest_ratio - slip_danger_ratio)
 
 
 func is_slipping() -> bool:
@@ -169,7 +184,7 @@ func _auto_decide() -> bool:
 	if _auto_resting:
 		if ratio >= auto_resume_ratio:
 			_auto_resting = false
-	elif ratio <= auto_rest_ratio:
+	elif ratio <= rest_ratio():
 		_auto_resting = true
 	return not _auto_resting
 
@@ -270,12 +285,12 @@ func _try_second_wind() -> bool:
 ## Grip upgrades reduce this directly through GameState.slip_resistance.
 func _maybe_micro_slip(delta: float) -> void:
 	var ratio := stamina_ratio()
-	if ratio >= slip_danger_ratio:
+	if ratio >= danger_ratio():
 		return
 	var surface_mult := 1.0
 	if boulder != null and boulder.surface() == "ice":
 		surface_mult = ice_slip_multiplier
-	var danger := 1.0 - (ratio / slip_danger_ratio)
+	var danger := 1.0 - (ratio / danger_ratio())
 	var chance := slip_chance_per_second \
 		* (1.0 - clampf(GameState.slip_resistance, 0.0, 0.9)) \
 		* surface_mult * GameState.event_slip_scale * danger * delta

@@ -59,6 +59,7 @@ func _ready() -> void:
 	_check_cost_curves()
 	_check_locks()
 	_check_purchase_effects()
+	_check_grip_upgrades()
 	_check_hud_contract()
 	_step("shop ui")
 	await _check_shop_ui()
@@ -426,6 +427,32 @@ func _check_stat_contract() -> void:
 		if not is_equal_approx(UpgradeManager.base_of(stat), float(expected[stat])):
 			drifted.append("%s=%.3f" % [stat, UpgradeManager.base_of(stat)])
 	_ok(drifted.is_empty(), "stat baselines unchanged (drifted: %s)" % ", ".join(drifted))
+
+
+## Braced Core, Iron Wrists and Overdrive raised a steering stat that nothing
+## in the 2D game read, so they took Grit and did nothing. They have to move
+## the point where he RESTS: he stops before slips begin, so an upgrade that
+## only touched slipping would still be invisible in normal play.
+func _check_grip_upgrades() -> void:
+	var pusher := Pusher.new()
+	UpgradeManager.reset_all()
+	var last := pusher.rest_ratio()
+	for id: String in ["str_core", "str_wrists", "str_overdrive"]:
+		UpgradeManager._levels[id] = UpgradeManager.max_level_of(id)
+		UpgradeManager.recompute()
+		var now := pusher.rest_ratio()
+		_ok(
+			now < last - 0.01,
+			"%s lets him push on for longer (rests at %.0f%%, was %.0f%%)" % [
+				String(UpgradeManager.definition(id)["name"]), now * 100.0, last * 100.0]
+		)
+		last = now
+	_ok(
+		pusher.rest_ratio() > pusher.danger_ratio(),
+		"and he still rests before his hands start to go"
+	)
+	pusher.free()
+	UpgradeManager.reset_all()
 
 
 func _check_upgrade_data() -> void:

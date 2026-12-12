@@ -93,7 +93,9 @@ var run_start_altitude: float = 0.0
 
 # --- Stat block: baseline values, owned by UpgradeManager at runtime ---
 var push_force_mult: float = 1.0
-var steer_force_mult: float = 1.0
+## Scales how low stamina has to fall before the hands start to slip. Lower is
+## better, and the climber pushes on for longer before he rests.
+var slip_danger_mult: float = 1.0
 var push_height_bias: float = 0.22
 var stamina_max: float = 100.0
 var stamina_drain_mult: float = 1.0

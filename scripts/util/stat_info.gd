@@ -19,8 +19,8 @@ enum Kind { MULT, FRACTION, METRES, SPEED, POINTS, RATE }
 const INFO: Dictionary = {
 	"push_force_mult":
 		{ "label": "Push force", "kind": Kind.MULT, "higher_better": true },
-	"steer_force_mult":
-		{ "label": "Steering", "kind": Kind.MULT, "higher_better": true },
+	"slip_danger_mult":
+		{ "label": "Slips begin at", "kind": Kind.MULT, "higher_better": false },
 	"push_height_bias":
 		{ "label": "Topspin", "kind": Kind.FRACTION, "higher_better": true },
 	"stamina_max":

@@ -82,10 +82,10 @@
 			"id": "str_core",
 			"tree": "strength",
 			"name": "Braced Core",
-			"desc": "A tight core turns your whole body into one lever. Easier to steer.",
+			"desc": "A tight core takes the load off your fingers. Push closer to empty before they give.",
 			"max_level": 8,
 			"base_cost": 35,
-			"effects": [{ "stat": "steer_force_mult", "op": "add", "value": 0.12 }]
+			"effects": [{ "stat": "slip_danger_mult", "op": "mult", "value": 0.95 }]
 		},
 		{
 			"id": "str_legs",
@@ -122,11 +122,11 @@
 			"id": "str_wrists",
 			"tree": "strength",
 			"name": "Iron Wrists",
-			"desc": "Steer the rock with your hands rather than your feet.",
+			"desc": "Hands that go on holding when the rest of you has stopped.",
 			"max_level": 8,
 			"base_cost": 320,
 			"requires": { "upgrade": "str_core", "level": 4 },
-			"effects": [{ "stat": "steer_force_mult", "op": "add", "value": 0.15 }]
+			"effects": [{ "stat": "slip_danger_mult", "op": "mult", "value": 0.95 }]
 		},
 		{
 			"id": "str_grind",
@@ -153,12 +153,12 @@
 			"id": "str_overdrive",
 			"tree": "strength",
 			"name": "Overdrive",
-			"desc": "Steering stops being a correction and becomes a weapon.",
+			"desc": "Past the point where you should have let go, and still not letting go.",
 			"max_level": 6,
 			"base_cost": 9000,
 			"requires": { "upgrade": "str_wrists", "level": 5 },
 			"unlock": { "best_height": 250 },
-			"effects": [{ "stat": "steer_force_mult", "op": "mult", "value": 1.08 }]
+			"effects": [{ "stat": "slip_danger_mult", "op": "mult", "value": 0.94 }]
 		},
 		{
 			"id": "str_titan",
@@ -182,7 +182,7 @@
 			"unlock": { "best_height": 1200 },
 			"effects": [
 				{ "stat": "push_force_mult", "op": "mult", "value": 1.05 },
-				{ "stat": "steer_force_mult", "op": "add", "value": 0.2 }
+				{ "stat": "slip_danger_mult", "op": "mult", "value": 0.98 }
 			]
 		},
 
