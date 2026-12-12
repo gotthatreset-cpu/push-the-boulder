@@ -26,13 +26,22 @@ signal run_summary(peak_height: float, grit_earned: float)
 ## How far down-hill of the rock's NEAR FACE the climber's feet stand, in
 ## metres.
 ##
-## THIS MUST BE INSIDE ARM'S REACH. At 1.5 m the climber stood with both arms
-## stretched out and his hands closing on empty air a metre short of the rock
-## - the IK was working perfectly and clamping to a target it could never
-## get to. A 1.78 m figure has about 0.59 m of arm from the shoulder, and the
-## shoulder sits ~0.1 m forward of the feet, so anything past about 0.65 m
-## cannot be touched.
-@export var climber_back_off: float = 0.52
+## THIS MUST BE INSIDE ARM'S REACH, and working out what that means was
+## wrong for a long time.
+##
+## It was 0.52, from reasoning that a 1.78 m figure has 0.59 m of arm and a
+## shoulder about 0.1 m forward of his feet, so nothing past ~0.65 m can be
+## touched. The 0.1 m is the FIXED anchor Climber._local_hand_target used to
+## clamp against - not where the shoulder actually is. Leaning into a shove
+## carries the real shoulder out to about 0.52 m, so he had half a metre
+## more reach than the number assumed, and standing him at 0.52 m jammed his
+## shoulder against the stone with his hands tucked under his chin. He was
+## pushing the boulder with his upper body.
+##
+## With the clamp fixed to measure from the leaning shoulder, 1.0 m puts his
+## hands out in front on the rock face with the arms nearly straight, which
+## is what pushing something looks like.
+@export var climber_back_off: float = 1.0
 
 @export_group("Flow")
 @export var restart_delay: float = 2.6
@@ -189,14 +198,13 @@ func _physics_process(delta: float) -> void:
 	climber.effort = 0.0 if not pusher.is_pushing() \
 		else clampf(pusher.stamina_ratio() * 0.4 + 0.6, 0.0, 1.0)
 	climber.slipping = pusher.is_slipping() or pusher.is_exhausted()
-	# Put the hands on the near face of the rock, so they touch it rather
-	# than hovering at a guessed distance - the bug that took three attempts
-	# to fix in the 3D build.
-	var rock_centre := slope.point_at_distance(boulder.distance) \
+	# Tell the climber where the rock is and let him work out his own grip.
+	# This used to compute a finished hand position here, which put half of
+	# one decision in each file; Climber._local_hand_target explains why that
+	# went wrong and stayed wrong.
+	climber.rock_centre = slope.point_at_distance(boulder.distance) \
 		+ slope.normal_at(boulder.distance) * boulder.radius
-	var toward := (rock_centre - slope.point_at_distance(climber.distance))
-	if toward.length() > 0.001:
-		climber.hand_target = rock_centre - toward.normalized() * boulder.radius
+	climber.rock_radius = boulder.radius
 	climber.step(delta, boulder.velocity)
 
 	if GameState.run_active:

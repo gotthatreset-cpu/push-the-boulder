@@ -9,29 +9,49 @@ extends Node2D
 ## like someone shoving a rock uphill or it does not, and there is no question
 ## of a limb sweeping through the camera.
 ##
-## The figure is drawn as a stick-and-capsule skeleton in flat colour. Joints
-## are computed with the SAME two-bone IK the 3D arms used, because the
-## problem is identical - put a hand on the rock, bend the elbow sensibly -
-## and it was already solved.
+## He is a STICKMAN: tube limbs, ball joints, a ball head, one colour. The
+## shape is deliberate rather than cheap - a side-on figure shoving a rock
+## has to read as a pose from across the screen, and a stick figure is the
+## most legible pose-reading shape there is.
+##
+## He is drawn from a Blender sheet of animation cycles
+## (tools/blender/make_climber.py), with the hand-drawn version below kept as
+## a fallback. The sheet's poses come from the SAME maths as the fallback -
+## the script is a port of _draw() - so the two are the same character and
+## not two figures that happen to share a name.
+##
+## Joints are computed with the SAME two-bone IK the 3D arms used, because
+## the problem is identical - put a hand on the rock, bend the elbow sensibly
+## - and it was already solved.
 ##
 ## Everything is in metres and converted at draw time.
 
 ## Height from heel to the top of the head, in metres.
 @export var body_height: float = 1.78
-## Skin and cloth colours. Cosmetics override these.
-@export var skin: Color = Color(0.80, 0.62, 0.48)
+## The figure's colour, and a darker one for the limbs on the far side.
+## A stickman is one colour; there is no skin or hair to pick out, and
+## nothing in the game set those anyway - Cosmetics.arm_colours() is a
+## leftover from the first-person build's viewmodel and reaches nothing.
 @export var cloth: Color = Color(0.42, 0.38, 0.52)
 @export var cloth_dark: Color = Color(0.30, 0.27, 0.38)
-@export var hair: Color = Color(0.22, 0.18, 0.16)
 
 ## How hard the figure is currently shoving, 0..1. Drives the lean, the stride
 ## and the strain in the arms.
 var effort: float = 0.0
 ## Metres along the hill.
 var distance: float = 0.0
-## Where the hands should land, in metres-space. The world sets this to the
-## rock's near face so the hands actually touch it.
-var hand_target: Vector2 = Vector2.ZERO
+## Where the rock is, in metres-space, and how big it is. The world says
+## where the rock is; THIS CLASS decides where to put its hands on it.
+##
+## It used to be given a finished hand position instead, worked out in
+## game_world.gd. That split the decision across two files, and the half
+## that lived over there aimed at the point on the rock nearest his FEET -
+## which on a boulder 2.7 m across is low on the face and almost beneath
+## him. Keeping the whole decision here is also what lets validate test it:
+## a check that only exercised the clamp passed happily while the figure was
+## visibly shoving with his chest, because the mistake was in the other half.
+var rock_centre: Vector2 = Vector2.ZERO
+var rock_radius: float = 0.0
 ## Set while the figure has lost the rock and is standing up.
 var slipping: bool = false
 
@@ -39,12 +59,55 @@ var _slope: Slope = null
 var _stride: float = 0.0
 var _lean: float = 0.0
 var _breath: float = 0.0
+var _cycle: int = CYCLE_PUSH
+var _from_cycle: int = CYCLE_PUSH
+var _fade: float = 1.0
 
 ## Limb lengths as fractions of body height, from rough human proportion.
 const UPPER_ARM := 0.172
 const FOREARM := 0.157
 const THIGH := 0.245
 const SHIN := 0.238
+
+# --- the Blender sheet; see tools/blender/make_climber.py and docs/ASSETS.md
+const SHEET: Texture2D = preload("res://assets/sprites/climber_cycles.png")
+const SHEET_TILE := Vector2(256.0, 256.0)
+const SHEET_COLUMNS := 8
+const CYCLE_FRAMES := 16
+const CYCLE_PUSH := 0
+const CYCLE_REST := 1
+const CYCLE_STAND := 2
+const CYCLE_COUNT := 3
+## Metres of world one tile covers, and how far in from its LEFT edge the
+## figure's origin - the foot on the ground - sits. He is not centred in his
+## tile because he reaches forward, so the engine is told rather than
+## assuming the middle.
+const SHEET_METRES := Vector2(2.20, 2.20)
+const SHEET_ORIGIN_X := 0.80
+## Measured by pack_sheet.py. Re-render and these change.
+const SHEET_MEAN := 0.695
+const SHEET_PEAK := 0.796
+
+## What the sheet's baked hand position was derived from: the starter
+## boulder's radius and GameWorld.climber_back_off. The hands are painted
+## into the sheet, so if either of these moves the hands stop meeting the
+## rock and NOTHING about the sprite would say so. validate checks the pair.
+## How far the hands press INTO the rock. Hands that stop exactly on the
+## surface leave a hairline of sky between fist and stone, and at this zoom
+## that reads as not touching it. Everything that grips something overlaps
+## it slightly.
+const GRIP_BITE := 0.14
+
+const SPRITE_ROCK_RADIUS := 1.35
+const SPRITE_BACK_OFF := 1.0
+
+## Below this effort he is coasting behind the rock rather than driving it.
+const PUSH_EFFORT := 0.35
+## Seconds to cross-fade between cycles. The cycles are baked at fixed
+## leans, so switching outright snaps the whole body a hand's width in one
+## frame; dissolving across two frames of a walk is invisible, and the snap
+## is not.
+const CYCLE_FADE := 0.18
 
 
 func setup(slope: Slope) -> void:
@@ -61,7 +124,30 @@ func step(delta: float, speed: float) -> void:
 	# Lean into the push, and stand up when the rock is gone.
 	var wanted := 0.0 if slipping else effort
 	_lean = lerpf(_lean, wanted, 1.0 - exp(-7.0 * delta))
+
+	var now := _wanted_cycle()
+	if now != _cycle:
+		_from_cycle = _cycle
+		_cycle = now
+		_fade = 0.0
+	_fade = minf(_fade + delta / CYCLE_FADE, 1.0)
 	_sync_transform()
+
+
+func _wanted_cycle() -> int:
+	if slipping:
+		return CYCLE_STAND
+	return CYCLE_PUSH if effort >= PUSH_EFFORT else CYCLE_REST
+
+
+## Where in its own cycle a given cycle should be.
+##
+## push and rest run on the STRIDE clock, which advances with distance
+## covered, so the legs never walk on the spot. stand runs on the BREATH
+## clock, which advances with time - an idle that only animates while you are
+## moving is not an idle, and the rock is gone by the time this one plays.
+func _cycle_phase(cycle: int) -> float:
+	return _breath if cycle == CYCLE_STAND else _stride
 
 
 func _sync_transform() -> void:
@@ -99,16 +185,72 @@ static func _solve_joint(
 
 
 func _draw() -> void:
+	if SHEET != null:
+		_draw_sheet()
+		return
+	_draw_figure()
+
+
+# ------------------------------------------------------------- the sheet
+
+## The rendered stickman, cross-faded between cycles.
+##
+## No transform work: this node is already standing at the foot point and
+## already rotated square to the hill, so the tile goes straight down in
+## local pixels.
+func _draw_sheet() -> void:
+	if _fade < 1.0:
+		_draw_cycle(_from_cycle, 1.0 - _fade)
+	_draw_cycle(_cycle, _fade)
+
+
+func _draw_cycle(cycle: int, alpha: float) -> void:
+	if alpha <= 0.0:
+		return
+	var step := wrapi(
+		roundi(_cycle_phase(cycle) / TAU * CYCLE_FRAMES), 0, CYCLE_FRAMES
+	)
+	var frame := cycle * CYCLE_FRAMES + step
+	var source := Rect2(
+		float(frame % SHEET_COLUMNS) * SHEET_TILE.x,
+		float(frame / SHEET_COLUMNS) * SHEET_TILE.y,
+		SHEET_TILE.x, SHEET_TILE.y
+	)
+	var tint := SpriteTint.for_colour(cloth, SHEET_MEAN, SHEET_PEAK)
+	tint.a *= alpha
+	var ppm := Slope.PIXELS_PER_METRE
+	# The tile's bottom edge is the ground - the Blender camera's frame
+	# starts at z = 0 - so this hangs the tile UP from the origin.
+	draw_texture_rect_region(SHEET, Rect2(
+		-SHEET_ORIGIN_X * ppm, -SHEET_METRES.y * ppm,
+		SHEET_METRES.x * ppm, SHEET_METRES.y * ppm
+	), source, tint)
+
+
+# ---------------------------------------------------------- the fallback
+
+## The drawn stickman, used when the sheet is missing.
+##
+## Deliberately plainer than the sheet: the same skeleton and the same IK,
+## but none of the animation craft the render carries - no surge, no head
+## bob, no depth between the near and far limbs, because flat polygons
+## cannot sell any of it.
+##
+## It is a WEAKER safety net than it looks. SHEET is a preload, so deleting
+## the PNG from the project is a parse error and this never gets the chance
+## to run; what the null check actually covers is a sheet that fails to load
+## out of an exported pack. Its real value is as the reference the Blender
+## script is ported from - the pose maths lives here, in a form that can be
+## read and tested without rendering anything.
+func _draw_figure() -> void:
 	var h := body_height
 	var lean := _lean
 
 	# --- the skeleton, in metres, local to the foot on the ground ---
 	# Leaning forward tips the whole torso up-hill and drops the hips.
 	var hip := Vector2(0.06 + lean * 0.10, h * 0.50 - lean * 0.045)
-	var shoulder_mid := hip + Vector2(
-		0.10 + lean * 0.26, h * 0.30 - lean * 0.055
-	)
-	var head := shoulder_mid + Vector2(0.035 + lean * 0.075, h * 0.105)
+	var shoulder_mid := shoulder_at(h, lean)
+	var head := head_at(h, lean)
 
 	# Breathing: the chest rises, harder the more effort is going in.
 	var breath := sin(_breath) * (0.004 + effort * 0.010)
@@ -130,67 +272,102 @@ func _draw() -> void:
 	var front_knee := _solve_joint(hip, front_foot, h * THIGH, h * SHIN, -1.0)
 	var back_knee := _solve_joint(hip, back_foot, h * THIGH, h * SHIN, -1.0)
 
-	_limb(back_foot, back_knee, hip, 0.072, 0.092, cloth_dark)
-	# --- arms: both reach for the rock ---
 	var local_hands := _local_hand_target(h)
+	# Offset enough that BOTH hands are visible on the rock. At the old
+	# (-0.03, -0.05) the far arm hid exactly behind the near one and the
+	# figure looked like he was shoving one-handed.
+	var far_hands := local_hands + Vector2(-0.09, -0.11)
 	var far_shoulder := shoulder_mid + Vector2(0.0, -0.02)
 	var far_elbow := _solve_joint(
-		far_shoulder, local_hands + Vector2(-0.03, -0.05),
-		h * UPPER_ARM, h * FOREARM, 1.0
-	)
-	_limb(far_shoulder, far_elbow, local_hands + Vector2(-0.03, -0.05),
-		0.052, 0.044, skin.darkened(0.22))
-
-	# --- torso ---
-	_torso(hip, shoulder_mid)
-
-	# --- head ---
-	var head_r := h * 0.072
-	draw_circle(_px(head), head_r * Slope.PIXELS_PER_METRE, skin)
-	# Hair on the back of the skull, which is what gives the head a facing.
-	draw_arc(
-		_px(head), head_r * Slope.PIXELS_PER_METRE,
-		deg_to_rad(40.0), deg_to_rad(230.0), 16,
-		hair, head_r * 0.62 * Slope.PIXELS_PER_METRE
+		far_shoulder, far_hands, h * UPPER_ARM, h * FOREARM, 1.0
 	)
 
-	# --- near leg and near arm, drawn last so they read as nearest ---
-	_limb(front_foot, front_knee, hip, 0.076, 0.096, cloth)
-	var near_shoulder := shoulder_mid
+	# --- far side first, so the near limbs read as nearest ---
+	_limb(back_foot, back_knee, hip, cloth_dark)
+	_limb(far_shoulder, far_elbow, far_hands, cloth_dark)
+	draw_circle(_px(far_hands), HAND * Slope.PIXELS_PER_METRE, cloth_dark)
+
+	# --- spine and head: a stickman has no torso slab ---
+	_capsule(hip, shoulder_mid, SPINE, SPINE, cloth)
+	_capsule(shoulder_mid, head, BONE, BONE, cloth)
+	draw_circle(_px(head), h * 0.072 * Slope.PIXELS_PER_METRE, cloth)
+
+	# --- near leg and near arm ---
+	_limb(front_foot, front_knee, hip, cloth)
 	var near_elbow := _solve_joint(
-		near_shoulder, local_hands, h * UPPER_ARM, h * FOREARM, 1.0
+		shoulder_mid, local_hands, h * UPPER_ARM, h * FOREARM, 1.0
 	)
-	_limb(near_shoulder, near_elbow, local_hands, 0.058, 0.046, skin)
-	# Hands.
-	draw_circle(_px(local_hands), 0.055 * Slope.PIXELS_PER_METRE, skin)
+	_limb(shoulder_mid, near_elbow, local_hands, cloth)
+	draw_circle(_px(local_hands), HAND * Slope.PIXELS_PER_METRE, cloth)
 
 
-## The hand target in the figure's own space, clamped to somewhere an arm can
-## actually reach. The world hands us a point on the rock; if the rock is too
-## far away the arms straighten out toward it rather than tearing off.
+## Where the hands go, in the figure's own space.
+##
+## Aimed at the point on the rock nearest his CHEST - not his feet, which is
+## low on a boulder this size and pulls the hands down under his own chin -
+## sunk GRIP_BITE into the surface so they read as gripping rather than
+## hovering, then clamped to what an arm can reach FROM THE SHOULDER THE ARM
+## HANGS FROM. That last part was measured from a fixed point near the feet
+## for a long time, while the limb was solved from the leaning shoulder half
+## a metre further forward, so the clamp pulled the hands roughly that far
+## short and they ended up BEHIND the leading shoulder.
 func _local_hand_target(h: float) -> Vector2:
+	var shoulder := shoulder_at(h, _lean)
 	var reach := h * (UPPER_ARM + FOREARM)
-	var shoulder_height := h * 0.80
-	if hand_target == Vector2.ZERO:
-		return Vector2(0.30 + _lean * 0.12, shoulder_height - 0.05)
-	var local := to_local(Slope.to_pixels(hand_target)) / Slope.PIXELS_PER_METRE
+	# Nothing to push: hands out in front, where they would be on a rock.
+	var idle := shoulder + Vector2(reach * 0.88, -reach * 0.30)
+	if rock_radius <= 0.0:
+		return idle
+	var centre := to_local(Slope.to_pixels(rock_centre)) / Slope.PIXELS_PER_METRE
 	# to_local gives screen-space (y down); flip back to metres-space.
-	local.y = -local.y
-	var from_shoulder := local - Vector2(0.10, shoulder_height)
+	centre.y = -centre.y
+	var toward := centre - Vector2(0.0, h * 0.58)
+	if toward.length() < 0.001:
+		return idle
+	var grip := centre - toward.normalized() \
+		* maxf(rock_radius - GRIP_BITE, 0.05)
+	var from_shoulder := grip - shoulder
 	if from_shoulder.length() > reach * 0.98:
 		from_shoulder = from_shoulder.normalized() * reach * 0.98
-	return Vector2(0.10, shoulder_height) + from_shoulder
+	return shoulder + from_shoulder
 
 
-## Draw a two-bone limb as two tapering capsules with a joint between them.
+## Where the shoulders sit for a given lean, in metres from the foot.
+##
+## Static and public because three things need to agree about it: the drawn
+## figure, the hand-target clamp above, and tools/blender/make_climber.py,
+## which ports it. They disagreed before, and that was the whole bug.
+static func shoulder_at(h: float, lean: float) -> Vector2:
+	var hip := Vector2(0.06 + lean * 0.10, h * 0.50 - lean * 0.045)
+	return hip + Vector2(0.10 + lean * 0.26, h * 0.30 - lean * 0.055)
+
+
+## The head's centre. Shared for the same reason as the shoulders.
+##
+## The rise was h * 0.105, which put the bottom of the skull 0.06 m above
+## the shoulder ball - close enough that the head sat ON the shoulders with
+## no neck at all. A stickman needs the gap: the neck is most of what says
+## which way the figure is facing.
+static func head_at(h: float, lean: float) -> Vector2:
+	return shoulder_at(h, lean) + Vector2(0.035 + lean * 0.075, h * 0.140)
+
+
+## Limb widths in metres, twice the Blender tube radii so the drawn figure
+## and the rendered one are the same thickness.
+const BONE := 0.068
+const SPINE := 0.092
+const JOINT := 0.080
+const HAND := 0.104
+
+## Draw a two-bone limb as two capsules with a ball joint between them.
+## Uniform width, because that is what makes a stick figure a stick figure -
+## the tapering version read as a small muscular man rather than as a stick.
 func _limb(
-	tip: Vector2, joint: Vector2, root: Vector2,
-	root_width: float, tip_width: float, colour: Color
+	tip: Vector2, joint: Vector2, root: Vector2, colour: Color
 ) -> void:
-	_capsule(root, joint, root_width, (root_width + tip_width) * 0.5, colour)
-	_capsule(joint, tip, (root_width + tip_width) * 0.5, tip_width, colour)
-	draw_circle(_px(joint), (root_width + tip_width) * 0.5
-		* 0.5 * Slope.PIXELS_PER_METRE, colour)
+	_capsule(root, joint, BONE, BONE, colour)
+	_capsule(joint, tip, BONE, BONE, colour)
+	draw_circle(_px(joint), JOINT * 0.5 * Slope.PIXELS_PER_METRE, colour)
 
 
 ## A tapering capsule between two points, as a four-point polygon with round
@@ -211,25 +388,6 @@ func _capsule(
 	]), colour)
 	draw_circle(pa, ha, colour)
 	draw_circle(pb, hb, colour)
-
-
-## The torso: a tapered slab from hips to shoulders, widest at the chest.
-func _torso(hip: Vector2, shoulder: Vector2) -> void:
-	var along := shoulder - hip
-	if along.length_squared() < 0.0001:
-		return
-	var side := Vector2(-along.y, along.x).normalized()
-	var hip_w := 0.150 * Slope.PIXELS_PER_METRE
-	var chest_w := 0.205 * Slope.PIXELS_PER_METRE
-	var mid := hip.lerp(shoulder, 0.55)
-	draw_colored_polygon(PackedVector2Array([
-		_px(hip) + side * hip_w,
-		_px(mid) + side * chest_w,
-		_px(shoulder) + side * chest_w * 0.86,
-		_px(shoulder) - side * chest_w * 0.86,
-		_px(mid) - side * chest_w,
-		_px(hip) - side * hip_w,
-	]), cloth)
 
 
 ## Metres-space (y up) to this node's local pixel-space (y down).

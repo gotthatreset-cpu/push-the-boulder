@@ -1,7 +1,7 @@
 # Custom assets, made in Blender
 
-Three sheets so far: the boulder, the hillside plants and the loose rock
-bedded into the slope. The boulder is modelled and rendered in Blender rather than drawn with
+Four sheets: the boulder, the hillside plants, the loose rock bedded into
+the slope, and the climber's animation cycles. The boulder is modelled and rendered in Blender rather than drawn with
 `draw_circle`. Everything is scripted, so there is no `.blend` file anybody
 has to open and no binary nobody can diff: the model is Python, and the
 sprite sheet is regenerated from it.
@@ -135,6 +135,91 @@ towards a neutral grey, derived rather than listed in `zones.json`, so the
 hillside keeps looking like it is made of one material when a zone's palette
 is tuned.
 
+## The climber: a stickman, animated
+
+```
+blender --background --python tools/blender/make_climber.py -- <dir>
+python tools/blender/pack_sheet.py <dir> assets/sprites/climber_cycles.png 8
+```
+
+48 frames: three 16-frame cycles at 256×256, packed 8 × 6 into 2048×1536.
+About 15 seconds.
+
+| cycle | what it is | clock |
+|---|---|---|
+| `push` | shoving, full lean, both hands on the rock | stride |
+| `rest` | walking behind the rock, not driving it | stride |
+| `stand` | the rock is gone; upright, idle sway | time |
+
+`push` and `rest` run on the **stride** clock, which advances with distance
+covered, so the legs never walk on the spot. `stand` runs on time, because an
+idle that only animates while you are moving is not an idle.
+
+`climber.gd` cross-fades between cycles over 0.18 s. The cycles are baked at
+fixed leans, so switching outright snaps the whole body a hand's width in a
+single frame; dissolving across two frames of a walk is invisible and the
+snap is not.
+
+### The pose maths is the game's own, ported
+
+`climber.gd` already poses the figure — a lean that grows with effort, a
+stride clock, breathing, and a two-bone IK solve for every elbow and knee.
+Inventing a second animation in Blender would have given a figure that moved
+differently from the one the game falls back on. So `pose()` in the script is
+a port of `_draw_figure()`, constant for constant, and `solve_joint()` is a
+port of `_solve_joint()`.
+
+What the render adds is shape and weight: real tubes lit from the same upper
+left as everything else, near limbs pulled toward the camera and far ones
+pushed away so the body has depth, and three things flat polygons cannot
+sell — a shoulder **surge** on the power stroke, a head bob at twice stride
+frequency, and hands that stay planted while the body drives through them.
+
+### He was pushing the boulder with his back
+
+Worth writing down, because the wrong version looked fine until someone
+asked the right question.
+
+Two mistakes, in different files, compounding:
+
+- `game_world.gd` aimed the hands at the point on the rock nearest his
+  **feet**. The boulder is 2.7 m across and he is 1.78 m tall, so that point
+  is low on the face and nearly underneath him.
+- `Climber._local_hand_target` clamped reach from a **fixed anchor** 0.10 m
+  ahead of the feet, while the arm was actually solved from the shoulder —
+  which leaning carries out to about 0.52 m. The clamp therefore pulled the
+  hands roughly half a metre short.
+
+Together they put his hands at x ≈ 0.45 with his leading shoulder at x ≈
+0.52: **the hands finished behind the shoulder.** He met the stone with his
+chest and his arms hung underneath him. And `climber_back_off` had been
+tuned down to 0.52 m to compensate, which jammed him against the rock and
+made the whole thing look deliberate.
+
+Fixed by aiming from the chest, clamping from the shoulder the arm really
+hangs from, and standing him back at 1.0 m. The grip also sinks `GRIP_BITE`
+= 0.14 m into the surface, because hands that stop exactly on it leave a
+hairline of sky between fist and stone.
+
+![The climber pushing](shots/climber-push.jpg)
+
+### His hands are painted into the sheet
+
+Every other sprite is placed by the engine at run time. His are not: the
+Blender script worked out where the rock face would be, from the starter
+boulder's radius and how far behind it he stands, and drew his hands there.
+Move either number and his hands grip the air where the rock used to be,
+with no error and nothing that looks like a bug rather than bad art.
+
+`validate` checks both against the live values, and then checks the thing
+that actually matters: that his hands land **on** the rock.
+
+The first version of that check asked only whether the hands were forward of
+the shoulder, and **passed with the bug reinstated** — a target far enough
+out clamps to a straight forward arm whatever you measure from. Both halves
+of the original bug were then reintroduced one at a time to confirm the
+replacement fails on each.
+
 ## Checks worth keeping
 
 `pack_sheet.py` refuses to write a sheet whose frames differ in size, or that
@@ -158,19 +243,23 @@ can break silently: nothing throws if a sheet is re-rendered at a different
 tile size, the code just reads the wrong rectangle and draws a quarter of one
 rock and three quarters of its neighbour.
 
-## The fallback
+## The fallbacks are weaker than they look
 
-`_draw()` keeps the original flat drawing and uses it if the texture is
-missing. The sheet is a build artefact; losing it should cost the look of the
-rock, not the game.
+Every sheet has a `!= null` check and a drawn version behind it, and that is
+worth less than it reads. The sheets are **preloads**, so deleting one from
+the project is a parse error and the fallback never gets the chance to run.
+What the check actually covers is a sheet that fails to load out of an
+exported pack.
+
+The drawn versions earn their place for a different reason: they are where
+the geometry lives in a form that can be read and tested without rendering
+anything. `make_climber.py` is a port of `climber.gd`, not the other way
+round.
 
 ## Not done
 
 Only the boulder is a rendered asset. These are still drawn in code:
 
-- **The climber** — a two-bone IK figure in `climber.gd`. Rendering him would
-  mean a sprite per pose, or baking the IK into an animation, which is a
-  much larger job than a rotating rock.
 - **The hill, mountains and clouds** — flat polygons in `terrain_view.gd` and
   `sky_view.gd`. They are generated from the slope's geometry and would have
   to stay procedural, so any Blender contribution would be tiling textures

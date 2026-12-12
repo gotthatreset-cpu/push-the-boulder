@@ -98,7 +98,7 @@ func _ready() -> void:
 	_step("theme")
 	await _check_theme()
 	_step("sprite sheets")
-	_check_sprite_sheets()
+	await _check_sprite_sheets()
 	_step("save slots")
 	await _check_save_slots()
 	_step("export_setup")
@@ -2321,6 +2321,88 @@ func _check_sprite_sheets() -> void:
 		TerrainView.STONE_VARIANTS, TerrainView.STONE_COLUMNS,
 		TerrainView.STONE_MEAN, TerrainView.STONE_PEAK
 	)
+	_check_one_sheet(
+		"climber", Climber.SHEET, Climber.SHEET_TILE,
+		Climber.CYCLE_FRAMES * Climber.CYCLE_COUNT, Climber.SHEET_COLUMNS,
+		Climber.SHEET_MEAN, Climber.SHEET_PEAK
+	)
+	_check_baked_pose()
+
+
+## The climber's hands are PAINTED INTO his sheet.
+##
+## Every other sprite in the game is placed by the engine at run time, so it
+## follows whatever it is attached to. His are not: the Blender script worked
+## out where the rock face would be, from the starter boulder's radius and
+## how far behind it he stands, and drew his hands there. Move either number
+## afterwards and his hands go on gripping the air where the rock used to be
+## - with no error, no warning, and nothing on screen that looks like a bug
+## rather than bad art. This is the check that notices.
+func _check_baked_pose() -> void:
+	var world := GameWorld.new()
+	_ok(
+		absf(world.climber_back_off - Climber.SPRITE_BACK_OFF) < 0.001,
+		"the climber stands where his sheet was baked for (%.2f vs %.2f m)"
+			% [world.climber_back_off, Climber.SPRITE_BACK_OFF]
+	)
+	world.queue_free()
+
+	var starter := float(BoulderCatalog.current().get("radius", 0.0))
+	_ok(
+		absf(starter - Climber.SPRITE_ROCK_RADIUS) < 0.001,
+		"the starter boulder is the size his sheet was baked for (%.2f vs %.2f m)"
+			% [starter, Climber.SPRITE_ROCK_RADIUS]
+	)
+
+	# The bug this whole pose went wrong on: his hands finished BEHIND the
+	# shoulder that drives them, so he shoved the rock with his chest.
+	#
+	# The first version of this check set the hand target to the rock's
+	# CENTRE and asked only that the hands end up forward of the shoulder.
+	# It passed with the bug reinstated - a target that far out clamps to a
+	# straight arm pointing forward whatever you measure from. So it asks
+	# the real question now: are his hands ON THE ROCK. Nothing that gets
+	# the aim or the clamp wrong can answer yes to that.
+	var climber := Climber.new()
+	var slope := Slope.new()
+	add_child(slope)
+	climber.setup(slope)
+	add_child(climber)
+	await get_tree().process_frame
+	climber.distance = 12.0
+	climber.effort = 1.0
+	# Far enough for the lean to settle; the clamp moves with it.
+	for _i in 80:
+		climber.step(0.05, 1.0)
+
+	var radius := Climber.SPRITE_ROCK_RADIUS
+	var rock_at := climber.distance + Climber.SPRITE_BACK_OFF + radius
+	climber.rock_radius = radius
+	climber.rock_centre = slope.point_at_distance(rock_at) \
+		+ slope.normal_at(rock_at) * radius
+	climber.step(0.05, 1.0)
+
+	var h := climber.body_height
+	var hands := climber._local_hand_target(h)
+	var shoulder := Climber.shoulder_at(h, 1.0)
+	_ok(
+		hands.x > shoulder.x,
+		"the hands reach in FRONT of the shoulder (%.2f vs %.2f m)"
+			% [hands.x, shoulder.x]
+	)
+	# Hands in the climber's space, rock centre in the climber's space.
+	var centre := climber.to_local(Slope.to_pixels(climber.rock_centre)) \
+		/ Slope.PIXELS_PER_METRE
+	centre.y = -centre.y
+	var into := centre.distance_to(hands)
+	_ok(
+		into <= radius,
+		"the hands are ON the rock, not short of it (%.2f m from centre, radius %.2f)"
+			% [into, radius]
+	)
+	climber.queue_free()
+	slope.queue_free()
+	await get_tree().process_frame
 
 
 func _check_one_sheet(
