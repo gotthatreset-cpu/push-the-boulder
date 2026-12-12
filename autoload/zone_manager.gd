@@ -21,6 +21,8 @@ const TRANSITION_METRES := 30.0
 
 var zones: Array[Dictionary] = []
 var summit_height: float = 4000.0
+## How much harder a push is at the very top. See "effort" in zones.json.
+var summit_effort: float = 1.0
 
 var current_index: int = 0
 
@@ -54,6 +56,7 @@ func _load_data() -> void:
 	var root: Dictionary = parsed
 
 	summit_height = float(root.get("summit_height", 4000.0))
+	summit_effort = float(root.get("summit_effort", 1.0))
 
 	var previous := -INF
 	for raw: Variant in root.get("zones", []):
@@ -71,6 +74,7 @@ func _load_data() -> void:
 		zone["start_height"] = float(zone.get("start_height", 0.0))
 		zone["incline_scale"] = float(zone.get("incline_scale", 1.0))
 		zone["gravity_scale"] = float(zone.get("gravity_scale", 1.0))
+		zone["effort"] = maxf(float(zone.get("effort", 1.0)), 0.01)
 		if typeof(zone.get("hazards")) != TYPE_DICTIONARY:
 			zone["hazards"] = {}
 		if typeof(zone.get("wind")) != TYPE_DICTIONARY:
@@ -178,6 +182,19 @@ func blend_at_height(height: float) -> Dictionary:
 ## weight does not change in one frame as you cross into low gravity.
 func gravity_scale_at_height(height: float) -> float:
 	return _blended_number(height, "gravity_scale", 1.0)
+
+
+## How much harder it is to push at `height` than at the bottom. Rises by the
+## same PROPORTION each metre through a zone, because what it is up against -
+## the upgrades - multiplies too.
+func effort_at_height(height: float) -> float:
+	if zones.is_empty():
+		return 1.0
+	var i := index_at_height(height)
+	var from := float(zones[i]["effort"])
+	var to := summit_effort if i >= zones.size() - 1 \
+		else float(zones[i + 1]["effort"])
+	return from * pow(to / from, progress_through_zone(height))
 
 
 ## Multiplier on the path's base incline. The force needed to climb goes with

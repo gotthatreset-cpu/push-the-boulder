@@ -161,18 +161,11 @@ func _draw() -> void:
 
 	# --- the ground body: the surface, closed off underneath ---
 	var depth := ground_depth * Slope.PIXELS_PER_METRE
-	var body := PackedVector2Array(surface)
-	body.append(surface[surface.size() - 1] + Vector2(0.0, depth))
-	body.append(surface[0] + Vector2(0.0, depth))
-	draw_colored_polygon(body, ground_deep)
+	_fill_below(surface, depth, ground_deep)
 
 	# A band of brighter earth just under the surface, so the ground has a
 	# top rather than being one flat slab of colour.
-	var band := PackedVector2Array(surface)
-	var band_depth := 1.6 * Slope.PIXELS_PER_METRE
-	for i in range(surface.size() - 1, -1, -1):
-		band.append(surface[i] + Vector2(0.0, band_depth))
-	draw_colored_polygon(band, ground)
+	_fill_below(surface, 1.6 * Slope.PIXELS_PER_METRE, ground)
 
 	# --- loose rock, UNDER the surface line ---
 	# Drawn before the line so the line runs across each rock's foot. That
@@ -191,6 +184,39 @@ func _draw() -> void:
 	# --- tufts, OVER the surface line, because grass grows out of the soil ---
 	if tufted:
 		_draw_tufts(from, to)
+
+
+## Fill from a line down to `depth` pixels under it.
+func _fill_below(line: PackedVector2Array, depth: float, colour: Color) -> void:
+	var under := PackedVector2Array()
+	for point: Vector2 in line:
+		under.append(point + Vector2(0.0, depth))
+	_fill_between(line, under, colour)
+
+
+## Fill between two lines with the same number of points.
+##
+## As triangles, joined up here. draw_colored_polygon has to work the triangles
+## out for itself, and up the mountain - tens of thousands of pixels from the
+## origin, where neighbouring points round together - it sometimes could not,
+## and drew no ground at all for that frame.
+func _fill_between(
+	upper: PackedVector2Array, lower: PackedVector2Array, colour: Color
+) -> void:
+	var count := mini(upper.size(), lower.size())
+	if count < 2:
+		return
+	var points := PackedVector2Array()
+	var corners := PackedInt32Array()
+	for i in count:
+		points.append(upper[i])
+		points.append(lower[i])
+		if i > 0:
+			var at := i * 2
+			corners.append_array([at - 2, at - 1, at, at, at - 1, at + 1])
+	RenderingServer.canvas_item_add_triangle_array(
+		get_canvas_item(), corners, points, PackedColorArray([colour])
+	)
 
 
 ## Grass, scrub or whatever this zone grows, in clumps along the surface.
@@ -320,8 +346,7 @@ func _draw_patch(patch: HazardField.Patch) -> void:
 		var depth := sqrt(sin(clampf(t, 0.01, 0.99) * PI))
 		above.append(Slope.to_pixels(at + normal * 0.05 * depth))
 		below.append(Slope.to_pixels(at - normal * 0.24 * depth))
-	below.reverse()
-	draw_colored_polygon(above + below, colour)
+	_fill_between(above, below, colour)
 	draw_polyline(above, colour.lightened(0.35 if icy else 0.16), 2.5, true)
 
 	var tint := SpriteTint.for_colour(

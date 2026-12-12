@@ -80,7 +80,15 @@ const SHEET_PEAK := 0.753
 ## whole game is about.
 ##
 ## The starting value; Topspin raises GameState.brace_fraction from it.
-const BRACE_FRACTION := 0.72
+const BRACE_FRACTION := 0.75
+
+## Hands on the rock also slow it, per second, so it settles at a creep.
+##
+## Without this it picked up speed for as long as he rested. A rest lasts until
+## the stamina bar is nearly full, so every Deep Lungs made the bar bigger, the
+## rest longer and the rock faster: buying stamina is what lost you the boulder,
+## and for the first ten minutes nothing got past about fifteen metres.
+const BRACE_DRAG := 1.5
 
 ## Metres per second squared, DELIBERATELY NOT the project's 2D gravity
 ## setting.
@@ -298,10 +306,16 @@ func step(delta: float, push_force: float) -> void:
 	# The brace only ever resists SLIDING BACK: it cannot help you climb.
 	var brace_force := 0.0
 	if braced and velocity <= 0.0:
-		brace_force = -gravity_force * brace_share()
+		brace_force = -gravity_force * brace_share() \
+			- velocity * BRACE_DRAG * mass
+
+	# Thin air: the higher he is, the less a push is worth. It is the push that
+	# weakens and not the rock that gets heavier, so letting go up here costs
+	# the same ground as letting go at the bottom.
+	var pushed := push_force / ZoneManager.effort_at_height(GameState.altitude())
 
 	var acceleration := (
-		push_force + gravity_force + damp_force + brace_force + external_force
+		pushed + gravity_force + damp_force + brace_force + external_force
 	) / mass
 	external_force = 0.0
 	velocity += acceleration * delta

@@ -40,7 +40,7 @@ const INFO: Dictionary = {
 	"rollback_limit":
 		{ "label": "Slip tolerance", "kind": Kind.METRES, "higher_better": true },
 	"reach":
-		{ "label": "Reach", "kind": Kind.METRES, "higher_better": true },
+		{ "label": "Reach", "kind": Kind.MULT, "higher_better": true },
 	"push_walk_speed":
 		{ "label": "Climb speed", "kind": Kind.SPEED, "higher_better": true },
 	"grit_mult":

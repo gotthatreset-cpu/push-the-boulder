@@ -21,7 +21,7 @@ extends Node
 ##
 ## Raised to restore the original pacing, not to make the game easier: every
 ## upgrade multiplies this, so the curves keep their shape.
-@export var base_push_force: float = 3950.0
+@export var base_push_force: float = 4300.0
 @export var stamina_drain: float = 6.5
 @export var stamina_regen: float = 18.0
 
@@ -51,8 +51,19 @@ extends Node
 @export var slip_chance_per_second: float = 0.6
 @export var ice_slip_multiplier: float = 2.6
 
+## Holding the button is a harder shove: this much more force, for this much
+## more stamina.
+##
+## It used only to override his rests, and a thumb left on the screen ran him
+## into the ground again and again: in a simulated playthrough, holding took
+## half as long again to reach the top as not touching the game. Now it is worth
+## doing, for as long as you let go before he tires.
+const SHOVE_FORCE := 1.25
+const SHOVE_DRAIN := 1.25
+
 var boulder: Boulder2D = null
 
+var _shoving: bool = false
 var _stamina: float = 100.0
 var _pushing: bool = false
 var _was_pushing: bool = false
@@ -123,7 +134,8 @@ func step(delta: float, wants_push: bool) -> float:
 	if _slip_timer > 0.0:
 		_slip_timer -= delta
 
-	var wants := wants_push or _auto_decide()
+	_shoving = wants_push
+	var wants := _auto_decide() or wants_push
 
 	_pushing = wants and not _exhausted and _stamina > 0.0 \
 		and _slip_timer <= 0.0 and boulder != null
@@ -196,7 +208,8 @@ func _push_force() -> float:
 	var factor := _force_factor() * _speed_factor() * boulder.surface_push_mult()
 
 	# Scaled by Strength and by the Legend bonus.
-	return base_push_force * GameState.total_push_mult() * factor
+	return base_push_force * GameState.total_push_mult() * factor \
+		* (SHOVE_FORCE if _shoving else 1.0)
 
 
 ## Everything pushing that is not your arms. Subject to the speed taper -
@@ -226,7 +239,9 @@ func _speed_factor() -> float:
 		return 0.0
 	return clampf(
 		inverse_lerp(
-			GameState.push_walk_speed * 1.15,
+			# Longer arms stay on the rock for more of its roll. This was a
+			# fixed 1.15, which is where GameState.reach starts.
+			GameState.push_walk_speed * GameState.reach,
 			GameState.push_walk_speed * 0.55,
 			boulder.velocity
 		),
@@ -237,7 +252,8 @@ func _speed_factor() -> float:
 func _update_stamina(delta: float) -> void:
 	var before := _stamina
 	if _pushing:
-		_stamina -= stamina_drain * GameState.stamina_drain_mult * delta
+		_stamina -= stamina_drain * GameState.stamina_drain_mult * delta \
+			* (SHOVE_DRAIN if _shoving else 1.0)
 		if _stamina <= 0.0:
 			_stamina = 0.0
 			_collapse()

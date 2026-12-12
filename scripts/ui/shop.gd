@@ -556,7 +556,7 @@ func _build_legend_panel() -> void:
 	_panel_label(camps, "Camps", 19, Color(0.62, 0.78, 0.95))
 	_panel_label(
 		camps,
-		"Runs begin at the camp you pick. A prestige closes all but the bottom.",
+		"Pick one to start from it now. A prestige closes all but the bottom.",
 		14, COLOUR_DIM
 	)
 	for i: int in CampManager.count():
@@ -609,9 +609,8 @@ func _build_boulder_panel() -> void:
 	if _title != null:
 		_title.text = "Boulder"
 	if _blurb != null:
-		_blurb.text = "Every one of these is a trade. The change takes effect " \
-			+ "on your next run - swapping the rock out from under your hands " \
-			+ "would be absurd."
+		_blurb.text = "Every one of these is a trade. A new one starts from " \
+			+ "where you are now, so trying it costs nothing."
 
 	var granite := BoulderCatalog.definition("granite")
 

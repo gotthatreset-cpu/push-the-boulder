@@ -28,7 +28,7 @@ extends Node2D
 ## Steepness before any zone scaling or undulation.
 @export var base_incline_degrees: float = 14.0
 ## How much the incline wanders segment to segment.
-@export var incline_variation_degrees: float = 3.5
+@export var incline_variation_degrees: float = 2.2
 ## How quickly it wanders. Deliberately irrational-ish so the hill does not
 ## visibly repeat.
 @export var undulation_frequency: float = 0.37
@@ -69,6 +69,10 @@ func refresh_now() -> void:
 ## in height so it always terminates, and it means the slope steepens as you
 ## climb into Storm Peaks without a second pass over the whole hill.
 func incline_for_segment(i: int, height: float) -> float:
+	# The top is flat. Half a metre over the summit line, so the boulder is
+	# still climbing when it crosses it.
+	if height >= ZoneManager.summit_height + 0.5:
+		return 0.0
 	var scale := ZoneManager.incline_scale_at_height(height)
 	return deg_to_rad(
 		(base_incline_degrees
@@ -154,6 +158,8 @@ func segment_at_height(height: float) -> int:
 		return 0
 	if height <= _points[0].y:
 		return 0
+	# Nothing is higher than the top, and the flat never gets there.
+	height = minf(height, ZoneManager.summit_height)
 	while _points[_points.size() - 1].y < height \
 			and _inclines.size() < max_segments:
 		_ensure_segments(_inclines.size() + SEGMENTS_PER_GROWTH)

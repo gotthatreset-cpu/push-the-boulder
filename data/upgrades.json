@@ -179,7 +179,7 @@
 			"max_level": 10,
 			"base_cost": 180000,
 			"requires": { "upgrade": "str_titan", "level": 4 },
-			"unlock": { "best_height": 1200 },
+			"unlock": { "best_height": 950 },
 			"effects": [
 				{ "stat": "push_force_mult", "op": "mult", "value": 1.05 },
 				{ "stat": "slip_danger_mult", "op": "mult", "value": 0.98 }
@@ -285,7 +285,7 @@
 			"max_level": 8,
 			"base_cost": 95000,
 			"requires": { "upgrade": "end_efficiency", "level": 5 },
-			"unlock": { "best_height": 1000 },
+			"unlock": { "best_height": 900 },
 			"effects": [{ "stat": "stamina_drain_mult", "op": "mult", "value": 0.94 }]
 		},
 		{
@@ -402,7 +402,7 @@
 			"max_level": 8,
 			"base_cost": 120000,
 			"requires": { "upgrade": "grip_reflex", "level": 5 },
-			"unlock": { "best_height": 1100 },
+			"unlock": { "best_height": 1000 },
 			"effects": [
 				{ "stat": "slip_severity_mult", "op": "mult", "value": 0.9 },
 				{ "stat": "rollback_limit", "op": "add", "value": 0.8 }
@@ -528,7 +528,7 @@
 			"max_level": 8,
 			"base_cost": 250000,
 			"requires": { "upgrade": "gear_harness", "level": 5 },
-			"unlock": { "best_height": 1400 },
+			"unlock": { "best_height": 1050 },
 			"effects": [
 				{ "stat": "push_force_mult", "op": "mult", "value": 1.05 },
 				{ "stat": "push_walk_speed", "op": "add", "value": 0.06 }

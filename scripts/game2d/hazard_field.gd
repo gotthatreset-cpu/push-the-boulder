@@ -31,6 +31,8 @@ var _active_surfaces: Dictionary = {}
 ## Live nodes, keyed by segment index.
 var _rocks: Dictionary = {}
 var _caches: Dictionary = {}
+var _known: Dictionary = {}
+var _known_seed: int = 0
 
 ## A patch of mud or ice: a stretch of the hill, not an object.
 class Patch:
@@ -49,11 +51,26 @@ class Patch:
 
 func setup(new_slope: Slope) -> void:
 	slope = new_slope
+	_known.clear()
 
 
 ## Every hazard on one segment. Pure: same inputs, same output, no side
 ## effects, which is what makes it testable without building a world.
+##
+## Remembered, because update() asks for about thirty of them sixty times a
+## second and seeding a generator for each was most of its cost.
 func hazards_for_segment(index: int) -> Array[Dictionary]:
+	if _known_seed != world_seed:
+		_known.clear()
+		_known_seed = world_seed
+	if not _known.has(index):
+		if _known.size() > 512:
+			_known.clear()
+		_known[index] = _roll_segment(index)
+	return _known[index]
+
+
+func _roll_segment(index: int) -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
 	if slope == null or index < 0:
 		return found

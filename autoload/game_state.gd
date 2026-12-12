@@ -80,6 +80,24 @@ var run_active: bool = false
 var current_height: float = 0.0
 var run_peak_height: float = 0.0
 var run_time: float = 0.0
+## This run ended at the top rather than by losing the boulder.
+var at_summit: bool = false
+## This run ended because he could get the boulder no higher.
+var gave_up: bool = false
+## Seconds since this run last gained height.
+var _stuck_for: float = 0.0
+var _stuck_from: float = 0.0
+## Long enough for a full rest and another try. Without this a climber too weak
+## for the slope stood under it for ever, earning nothing: now he goes back to
+## camp, and the climb up to the hard part is what pays for getting past it.
+const GIVE_UP_AFTER := 20.0
+## Grit paid for the climbing done in this run, so far.
+var run_grit: float = 0.0
+## How much of this run's climb has been paid for, as a height above its start.
+var _paid_height: float = 0.0
+## Where the run was when the game was last saved, or 0. Closing the app must
+## not send the rock back down to the last camp.
+var resume_altitude: float = 0.0
 
 ## Height of the mountain where this run started, set by RunController from
 ## the path's own geometry.
@@ -133,8 +151,8 @@ var event_slip_scale: float = 1.0
 ## Grit is mildly super-linear in height: climbing twice as far is worth more
 ## than twice the Grit, but not explosively so. The exponent stays low so the
 ## long-run curve cannot run away from the upgrade costs.
-const GRIT_HEIGHT_EXPONENT := 1.15
-const GRIT_PER_METRE := 1.0
+const GRIT_HEIGHT_EXPONENT := 1.7
+const GRIT_PER_METRE := 3.0
 
 ## Milestones pay out mid-run, which is what makes a long climb feel like
 ## progress rather than a gamble you only cash at the end. The payout is a
@@ -165,12 +183,19 @@ const MILESTONES: Array[float] = [
 ## reset by prestige.
 var milestones_claimed: int = 0
 
-## Rolling window of (peak_height, duration) for the last few runs, used to
-## estimate Grit per second for the shop's "time to afford" line and the
-## Stage 6 debug overlay. Deliberately short: a player who just bought a big
-## upgrade wants the estimate to react.
-const INCOME_WINDOW := 5
-var _recent_runs: Array[Vector2] = []
+## The climb is paid for as it happens, every this many metres.
+##
+## It used to be paid in one lump when the boulder got away. That was the game
+## when he had to be held to it; once he climbs on his own, a couple of upgrades
+## in, the boulder stops getting away - so the better you did the less you were
+## paid, down to nothing at all.
+const PAY_EVERY := 1.0
+
+## What the climb paid over the last stretch of play, as (when, how much), for
+## the shop's "time to afford" line. Deliberately short: a player who just
+## bought a big upgrade wants the estimate to react.
+const INCOME_WINDOW := 90.0
+var _income: Array[Vector2] = []
 
 ## True while a full-screen UI (the shop, later the pause and settings menus)
 ## owns the mouse. The player script checks this so mouse-look does not fight
@@ -191,6 +216,12 @@ func start_run() -> void:
 	current_height = 0.0
 	run_peak_height = 0.0
 	run_time = 0.0
+	run_grit = 0.0
+	at_summit = false
+	gave_up = false
+	_stuck_for = 0.0
+	_stuck_from = 0.0
+	_paid_height = 0.0
 	total_runs += 1
 	EventBus.run_started.emit()
 
@@ -214,16 +245,38 @@ func end_run(world_position: Vector2 = Vector2.ZERO) -> void:
 	# the highest you got fixes that. Because the curve is super-linear, the
 	# same 10 m is worth far more at 800 m than at 0 m. And starting a run and
 	# immediately ending it pays nothing, so there is no camp-farming exploit.
-	var earned := maxf(
-		0.0, grit_for_height(peak_altitude()) - grit_for_height(run_start_altitude)
-	)
-	_award(earned, world_position)
+	_pay_climb(world_position)
+	EventBus.run_ended.emit(run_peak_height, run_grit)
 
-	_recent_runs.append(Vector2(run_peak_height, maxf(run_time, 0.1)))
-	while _recent_runs.size() > INCOME_WINDOW:
-		_recent_runs.pop_front()
 
-	EventBus.run_ended.emit(run_peak_height, earned)
+## Count time without progress. Called once per physics step by the world.
+func tick_stuck(delta: float, world_position: Vector2) -> void:
+	if not run_active:
+		return
+	_stuck_for += delta
+	if _stuck_for >= GIVE_UP_AFTER:
+		gave_up = true
+		end_run(world_position)
+
+
+## Pay what is owed without ending the run, for one about to be replaced.
+func settle_climb(world_position: Vector2) -> void:
+	_pay_climb(world_position)
+
+
+## Pay for whatever has been climbed since the last payment, at what the
+## upgrades are worth now.
+func _pay_climb(world_position: Vector2) -> void:
+	if run_peak_height <= _paid_height:
+		return
+	var owed := grit_for_height(peak_altitude()) \
+		- grit_for_height(run_start_altitude + _paid_height)
+	if owed <= 0.0:
+		return  # Not a whole Grit yet. Leave it owing rather than lose it.
+	_paid_height = run_peak_height
+	run_grit += owed
+	_income.append(Vector2(total_play_time, owed))
+	_award(owed, world_position)
 
 
 ## Called by the boulder every physics frame with its height above the run's
@@ -235,6 +288,10 @@ func report_height(height: float, world_position: Vector2 = Vector2.ZERO) -> voi
 	current_height = height
 
 	if height > run_peak_height:
+		# A hand's breadth, not a hair: creeping up by millimetres is stuck.
+		if height > _stuck_from + 0.1:
+			_stuck_from = height
+			_stuck_for = 0.0
 		run_peak_height = height
 		# best_height is the highest ALTITUDE ever reached, not the longest
 		# single climb - it is what unlocks upgrades, camps and boulders.
@@ -259,7 +316,15 @@ func report_height(height: float, world_position: Vector2 = Vector2.ZERO) -> voi
 					Color(1.0, 1.0, 1.0, 0.75), 1.4
 				)
 
+		if run_peak_height - _paid_height >= PAY_EVERY:
+			_pay_climb(world_position)
+
 	EventBus.height_changed.emit(height)
+
+	# There is no more mountain, so this is where it ends.
+	if run_active and peak_altitude() >= ZoneManager.summit_height:
+		at_summit = true
+		end_run(world_position)
 
 
 # -------------------------------------------------------------------- economy
@@ -335,19 +400,18 @@ func spend_grit(amount: float) -> bool:
 	return false
 
 
-## Estimated Grit per second of play, averaged over the recent runs. Returns
-## 0.0 until at least one run has finished.
+## Grit per second from climbing, over the last minute and a half of play.
+## Returns 0.0 until the climb has paid something.
 func grit_per_second() -> float:
-	if _recent_runs.is_empty():
+	while not _income.is_empty() \
+			and _income[0].x < total_play_time - INCOME_WINDOW:
+		_income.pop_front()
+	if _income.is_empty():
 		return 0.0
-	var total_grit := 0.0
-	var total_time := 0.0
-	for entry: Vector2 in _recent_runs:
-		total_grit += grit_for_height(entry.x)
-		total_time += entry.y
-	if total_time <= 0.0:
-		return 0.0
-	return total_grit / total_time
+	var total := 0.0
+	for entry: Vector2 in _income:
+		total += entry.y
+	return total / clampf(total_play_time, 5.0, INCOME_WINDOW)
 
 
 ## Seconds of play before `amount` Grit is affordable, or -1.0 when there is
@@ -421,6 +485,7 @@ func to_dict() -> Dictionary:
 		# list is written as a plain array of ints and rebuilt on load.
 		"collected_caches": collected_caches.keys(),
 		"summit_reached": summit_reached,
+		"resume_altitude": peak_altitude() if run_active else resume_altitude,
 	}
 
 
@@ -452,6 +517,8 @@ func from_dict(data: Dictionary) -> void:
 	stardust = maxi(0, int(data.get("stardust", 0)))
 	lifetime_stardust = maxi(0, int(data.get("lifetime_stardust", 0)))
 	summit_reached = bool(data.get("summit_reached", false))
+	resume_altitude = maxf(0.0, float(data.get("resume_altitude", 0.0)))
+	_income.clear()
 
 	counters.clear()
 	var saved_counters: Variant = data.get("counters", {})
@@ -474,8 +541,12 @@ func reset_climb() -> void:
 	milestones_claimed = 0
 	camps_unlocked = 1
 	camp_selected = 0
-	_recent_runs.clear()
+	_income.clear()
 	run_active = false
+	run_grit = 0.0
+	at_summit = false
+	_paid_height = 0.0
+	resume_altitude = 0.0
 	current_height = 0.0
 	run_peak_height = 0.0
 	run_time = 0.0

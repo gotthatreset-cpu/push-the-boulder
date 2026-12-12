@@ -149,6 +149,9 @@ func _ready() -> void:
 	EventBus.zone_changed.connect(_on_zone_changed)
 	EventBus.camera_shake_requested.connect(_on_shake)
 	EventBus.cosmetic_equipped.connect(_on_cosmetic_equipped)
+	EventBus.became_legend.connect(_on_became_legend)
+	EventBus.camp_selected.connect(_on_camp_selected)
+	BoulderCatalog.boulder_changed.connect(_on_boulder_changed)
 
 	_apply_zone_palette(ZoneManager.index_at_height(0.0))
 	begin_run()
@@ -161,6 +164,12 @@ func _exit_tree() -> void:
 		EventBus.zone_changed.disconnect(_on_zone_changed)
 	if EventBus.cosmetic_equipped.is_connected(_on_cosmetic_equipped):
 		EventBus.cosmetic_equipped.disconnect(_on_cosmetic_equipped)
+	if EventBus.became_legend.is_connected(_on_became_legend):
+		EventBus.became_legend.disconnect(_on_became_legend)
+	if EventBus.camp_selected.is_connected(_on_camp_selected):
+		EventBus.camp_selected.disconnect(_on_camp_selected)
+	if BoulderCatalog.boulder_changed.is_connected(_on_boulder_changed):
+		BoulderCatalog.boulder_changed.disconnect(_on_boulder_changed)
 	if EventBus.camera_shake_requested.is_connected(_on_shake):
 		EventBus.camera_shake_requested.disconnect(_on_shake)
 
@@ -168,6 +177,36 @@ func _exit_tree() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("restart_run"):
 		begin_run()
+
+
+## These three are chosen in the shop, which pauses the world, and each needs
+## a new run to mean anything. They used to wait for the boulder to get away or
+## for the R key. A phone has no R key, and a good climber keeps his boulder:
+## a camp never changed, and becoming a Legend left the mountain standing still.
+##
+## Deferred so the shop finishes its own business first.
+func _on_became_legend(_count: int, _points: int) -> void:
+	begin_run.call_deferred()
+
+
+func _on_camp_selected(_index: int) -> void:
+	_finish_run()
+	begin_run.call_deferred()
+
+
+## The new rock starts where the old one was, so trying one costs nothing.
+func _on_boulder_changed(_id: String) -> void:
+	var here := GameState.altitude()
+	if GameState.run_active:
+		GameState.resume_altitude = here
+	_finish_run()
+	begin_run.call_deferred()
+
+
+## Settle up for a run that is being replaced rather than lost.
+func _finish_run() -> void:
+	if GameState.run_active:
+		GameState.settle_climb(_boulder_world_position())
 
 
 func begin_run() -> void:
@@ -186,6 +225,13 @@ func begin_run() -> void:
 		# at "Glacier Camp" while the HUD says Snowline. Reimplementing this
 		# lookup here is exactly how that bug came back.
 		distance = CampManager.selected_distance(slope, boulder_start_distance)
+		# Unless the game was closed, or the rock swapped, part-way up.
+		if GameState.resume_altitude > 0.0:
+			distance = maxf(
+				slope.distance_at_height(GameState.resume_altitude),
+				boulder_start_distance
+			)
+	GameState.resume_altitude = 0.0
 
 	# Where on the hill this run begins, from the hill's own geometry. Zones
 	# key off it, so it must be the real altitude rather than an assumed zero.
@@ -237,6 +283,7 @@ func _physics_process(delta: float) -> void:
 			boulder.height() - _run_origin_height,
 			_boulder_world_position()
 		)
+		GameState.tick_stuck(delta, _boulder_world_position())
 
 	_update_trail()
 	_update_camera(delta)
@@ -432,6 +479,9 @@ func _on_run_ended(peak_height: float, grit_earned: float) -> void:
 	# emits it itself from end_run() with the rock's position; emitting again
 	# produced two floaters for the same payout.
 	boulder.freeze(true)
+	# At the top there is nothing to go again for. The HUD asks what next.
+	if GameState.at_summit:
+		return
 	if auto_restart and Settings.auto_restart and not _restarting:
 		_restarting = true
 		_schedule_restart()

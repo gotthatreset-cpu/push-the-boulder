@@ -473,9 +473,11 @@ func _check_every_stat_is_read() -> void:
 	var unread: Array[String] = []
 	for stat: String in UpgradeManager.STAT_NAMES:
 		var found := false
+		var whole := RegEx.create_from_string("\\b%s\\b" % stat)
 		for line: String in lines:
 			var code := line.get_slice("#", 0)
-			if code.contains(stat) and not code.begins_with("var "):
+			# The whole word: "reach" hid behind "reached" and "run_peak".
+			if whole.search(code) != null and not code.begins_with("var "):
 				found = true
 				break
 		if not found:
