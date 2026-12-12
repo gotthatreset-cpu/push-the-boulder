@@ -60,7 +60,7 @@ const STAT_CLAMPS: Dictionary = {
 	# Helpers assist; they must never replace you. The ceiling here is well
 	# under the player's own fully-upgraded push, and validate.gd checks that.
 	"helper_push_force": Vector2(0.0, 16000.0),
-	"idle_grit_rate": Vector2(0.0, 60.0),
+	"idle_grit_rate": Vector2(0.0, 1800.0),
 }
 
 ## PACING RULE (from the brief: "no single purchase should more than double

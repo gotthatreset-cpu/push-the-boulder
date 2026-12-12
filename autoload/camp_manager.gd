@@ -90,6 +90,7 @@ func lock_reason(index: int) -> String:
 
 func _on_height_changed(_run_height: float) -> void:
 	refresh_unlocks()
+	_step_back_up()
 
 
 ## Unlock every camp at or below the best height ever reached. Driven from
@@ -115,6 +116,38 @@ func refresh_unlocks() -> void:
 	camps_changed.emit()
 
 
+# ------------------------------------------------------------ too high to start
+
+## He was moved down by step_down() and should be moved back as he climbs.
+var _stepped_down: bool = false
+
+
+## He could not get going from this camp, so start from the one below.
+##
+## Reaching a camp normally proves he can climb from it. A heavier boulder, a
+## helping wind, or a save from before the air got thin can all put him
+## somewhere he cannot, and there he would try for ever and earn nothing.
+## Returns the name of the new camp, or "" at the bottom.
+func step_down() -> String:
+	if selected() <= 0:
+		return ""
+	GameState.camp_selected = selected() - 1
+	_stepped_down = true
+	camps_changed.emit()
+	return name_of(selected())
+
+
+## Past the next camp up again: start from there next time.
+func _step_back_up() -> void:
+	if not _stepped_down or not GameState.run_active:
+		return
+	if selected() >= highest_unlocked():
+		_stepped_down = false
+	elif GameState.altitude() > altitude_of(selected() + 1) + 5.0:
+		GameState.camp_selected = selected() + 1
+		camps_changed.emit()
+
+
 # ----------------------------------------------------------------- selection
 
 ## Start future runs from camp `index`. Returns false if it is locked.
@@ -122,6 +155,7 @@ func select(index: int) -> bool:
 	if not is_unlocked(index):
 		return false
 	GameState.camp_selected = index
+	_stepped_down = false  # the player's own choice stands
 	EventBus.camp_selected.emit(index)
 	camps_changed.emit()
 	return true

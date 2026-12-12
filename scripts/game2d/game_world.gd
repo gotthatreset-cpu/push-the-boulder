@@ -66,12 +66,17 @@ var slope: Slope
 var terrain: TerrainView
 var sky: SkyView
 var weather: WeatherView
+var landmarks: Landmarks
+var crew: HelperCrew
 var boulder: Boulder2D
 var climber: Climber
 var pusher: Pusher
 var hazards: HazardField
 var camera: Camera2D
 var trail: CPUParticles2D
+
+## Gaining less than this before giving up means the camp is too high for him.
+const TOO_HIGH_A_START := 3.0
 
 ## The rock's height on the hill when this run began.
 ##
@@ -82,6 +87,7 @@ var trail: CPUParticles2D
 ## rock would never appear to cross a zone boundary.
 var _run_origin_height: float = 0.0
 var _restarting: bool = false
+var _rolling_away: bool = false
 var _shake: float = 0.0
 var _camera_at: Vector2 = Vector2.ZERO
 
@@ -107,12 +113,22 @@ func _ready() -> void:
 	terrain.setup(slope)
 	add_child(terrain)
 
+	landmarks = Landmarks.new()
+	landmarks.name = "Landmarks"
+	landmarks.slope = slope
+	add_child(landmarks)
+
 	_build_trail()
 
 	boulder = Boulder2D.new()
 	boulder.name = "Boulder"
 	boulder.setup(slope)
+	crew = HelperCrew.new()
+	crew.name = "Helpers"
+	crew.setup(slope, boulder)
+	add_child(crew)  # behind the rock
 	add_child(boulder)
+	add_child(crew.front)  # on it
 
 	climber = Climber.new()
 	climber.name = "Climber"
@@ -211,6 +227,7 @@ func _finish_run() -> void:
 
 func begin_run() -> void:
 	_restarting = false
+	_rolling_away = false
 	slope.refresh_now()
 
 	# The rock type can change between runs, so it is applied before the rock
@@ -253,6 +270,10 @@ func _physics_process(delta: float) -> void:
 	if GameState.ui_blocking:
 		return
 
+	if GameState.at_summit:
+		_step_at_the_top(delta)
+		return
+
 	var wants := Input.is_action_pressed("push") and GameState.run_active
 	# Hands on the rock: braced, unless you have slipped or run out.
 	boulder.braced = GameState.run_active 		and not pusher.is_slipping() and not pusher.is_exhausted()
@@ -288,6 +309,46 @@ func _physics_process(delta: float) -> void:
 	_update_trail()
 	_update_camera(delta)
 	_update_sky()
+
+
+## The last few metres, after the run is over: over the crest and to a stop by
+## the flag. And, if asked, all the way back.
+func _step_at_the_top(delta: float) -> void:
+	var before := boulder.distance
+	if _rolling_away:
+		boulder.velocity -= (4.0 - absf(boulder.velocity) * 0.25) * delta
+		boulder.distance = maxf(boulder.distance + boulder.velocity * delta, 0.0)
+	else:
+		var top := Landmarks.find_crest(slope) + 1.4
+		boulder.velocity = clampf((top - boulder.distance) * 0.8, 0.12, 1.1)
+		boulder.distance = minf(boulder.distance + boulder.velocity * delta, top)
+		if boulder.distance >= top:
+			boulder.velocity = 0.0
+	boulder.spin += (boulder.distance - before) / boulder.radius
+	boulder._sync_transform()
+
+	if not _rolling_away:
+		climber.distance = lerpf(
+			climber.distance,
+			maxf(boulder.distance - boulder.radius - climber_back_off, 0.0),
+			1.0 - exp(-12.0 * delta)
+		)
+	climber.effort = 0.6 if boulder.velocity > 0.05 else 0.0
+	climber.slipping = false
+	climber.rock_centre = slope.point_at_distance(boulder.distance) \
+		+ slope.normal_at(boulder.distance) * boulder.radius
+	climber.step(delta, maxf(boulder.velocity, 0.0))
+	_update_trail()
+	_update_camera(delta)
+	_update_sky()
+
+
+## Give it a nudge. Returns once it has gone.
+func roll_it_down() -> void:
+	_rolling_away = true
+	boulder.velocity = -0.6
+	EventBus.boulder_slipped.emit(0.5)
+	await get_tree().create_timer(3.4).timeout
 
 
 ## What the rock kicks up behind it, in the colour of the Trail cosmetic.
@@ -347,7 +408,12 @@ func _camera_target() -> Vector2:
 	var point := slope.point_at_distance(ahead)
 	# Lift the focus a little so the rock sits in the lower half of the
 	# frame, which is where the ground is.
-	return Slope.to_pixels(point + slope.normal_at(ahead) * 2.4)
+	var lift := 2.4
+	# Upright, the ending fills the top half, so look higher and let the
+	# boulder and the flag stand below it.
+	if GameState.at_summit and Platform.is_portrait() and not _rolling_away:
+		lift = 4.8
+	return Slope.to_pixels(point + slope.normal_at(ahead) * lift)
 
 
 func _update_camera(delta: float) -> void:
@@ -377,6 +443,7 @@ func _update_camera(delta: float) -> void:
 	camera.zoom = Vector2(wanted, wanted)
 
 	terrain.focus_distance = boulder.distance
+	landmarks.focus_distance = boulder.distance
 
 
 func _update_sky() -> void:
@@ -479,6 +546,8 @@ func _on_run_ended(peak_height: float, grit_earned: float) -> void:
 	# emits it itself from end_run() with the rock's position; emitting again
 	# produced two floaters for the same payout.
 	boulder.freeze(true)
+	if GameState.gave_up and peak_height < TOO_HIGH_A_START and use_camps:
+		CampManager.step_down()
 	# At the top there is nothing to go again for. The HUD asks what next.
 	if GameState.at_summit:
 		return

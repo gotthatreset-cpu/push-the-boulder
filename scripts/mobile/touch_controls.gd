@@ -22,6 +22,8 @@ const PUSH_AREA_TOP := 0.22
 const BUTTON_SCALE := 1.15
 ## Room the stamina bar takes between the upgrade row and these buttons.
 const STAMINA_ROW := 56.0
+## Runs that show the reminder about holding.
+const HINT_RUNS := 3
 
 var _push_touches: Dictionary = {}
 var _buttons: Control
@@ -94,11 +96,8 @@ func _build() -> void:
 
 	_hint = Label.new()
 	_hint.name = "Hint"
-	# He pushes on his own now, resting when his stamina runs low. Holding
-	# overrides a rest, so it still does something - but telling a player to
-	# hold anywhere to push, when the rock is already moving without them,
-	# reads as the control being broken.
-	_hint.text = "he climbs on his own - hold to push through a rest"
+	# He pushes on his own. Holding is a harder shove that tires him sooner.
+	_hint.text = "hold to shove harder - let go before he tires"
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint.add_theme_color_override("font_color", UiTheme.TEXT)
@@ -284,7 +283,8 @@ func _fire(action: String) -> void:
 
 func _on_run_started() -> void:
 	_again_button.visible = false
-	_hint.visible = true
+	# Once you know, it is a line of text in the way of the view.
+	_hint.visible = GameState.total_runs <= HINT_RUNS
 
 
 func _on_run_ended(_peak: float, _grit: float) -> void:

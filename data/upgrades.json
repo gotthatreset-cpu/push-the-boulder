@@ -553,28 +553,28 @@
 			"id": "help_goat",
 			"tree": "helpers",
 			"name": "Mountain Goat",
-			"desc": "It is not clear why it helps. It butts the rock whenever you slow down.",
+			"desc": "It is not clear why it helps. It took the rope in its own teeth.",
 			"helper": "goat",
 			"max_level": 10,
 			"base_cost": 120,
 			"unlock": { "best_height": 30 },
 			"effects": [
 				{ "stat": "helper_push_force", "op": "add", "value": 85.0 },
-				{ "stat": "idle_grit_rate", "op": "add", "value": 0.02 }
+				{ "stat": "idle_grit_rate", "op": "add", "value": 0.6 }
 			]
 		},
 		{
 			"id": "help_villagers",
 			"tree": "helpers",
 			"name": "Villagers",
-			"desc": "Word has got around. They bring bread and lean on the rock.",
+			"desc": "Word has got around. They bring bread, and a second rope.",
 			"helper": "villagers",
 			"max_level": 12,
 			"base_cost": 900,
 			"unlock": { "best_height": 120 },
 			"effects": [
 				{ "stat": "helper_push_force", "op": "add", "value": 160.0 },
-				{ "stat": "idle_grit_rate", "op": "add", "value": 0.08 }
+				{ "stat": "idle_grit_rate", "op": "add", "value": 2.4 }
 			]
 		},
 		{
@@ -589,14 +589,14 @@
 			"unlock": { "best_height": 400 },
 			"effects": [
 				{ "stat": "helper_push_force", "op": "add", "value": 260.0 },
-				{ "stat": "idle_grit_rate", "op": "add", "value": 0.35 }
+				{ "stat": "idle_grit_rate", "op": "add", "value": 10.5 }
 			]
 		},
 		{
 			"id": "help_arm",
 			"tree": "helpers",
 			"name": "Mechanical Arm",
-			"desc": "A piston the size of a tree, bolted to the mountain. It never gets tired and never complains.",
+			"desc": "A piston the size of a tree, on a cart that follows you up. It never gets tired and never complains.",
 			"helper": "arm",
 			"max_level": 10,
 			"base_cost": 90000,
@@ -604,7 +604,7 @@
 			"unlock": { "best_height": 1000 },
 			"effects": [
 				{ "stat": "helper_push_force", "op": "add", "value": 420.0 },
-				{ "stat": "idle_grit_rate", "op": "add", "value": 1.2 }
+				{ "stat": "idle_grit_rate", "op": "add", "value": 36 }
 			]
 		},
 		{
@@ -619,7 +619,7 @@
 			"unlock": { "best_height": 2200 },
 			"effects": [
 				{ "stat": "helper_push_force", "op": "add", "value": 600.0 },
-				{ "stat": "idle_grit_rate", "op": "add", "value": 4.0 }
+				{ "stat": "idle_grit_rate", "op": "add", "value": 120 }
 			]
 		}
 	]

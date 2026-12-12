@@ -332,3 +332,17 @@ New sheets need `mipmaps/generate=true` in their `.import` file. They are drawn
 as small as a tenth of their size and shimmer without it.
 
 The ground itself is still polygons, because its shape is the simulation's.
+
+## Helpers, camps and the summit
+
+`make_props.py` is the one set rendered in colour, because a goat is the same
+goat in every zone:
+
+```
+blender --background --python tools/blender/make_props.py -- walkers <dir>
+blender --background --python tools/blender/make_props.py -- props <dir>
+python tools/blender/pack_sheet.py <dir> assets/sprites/helpers.png 8
+python tools/blender/pack_sheet.py <dir> assets/sprites/props.png 5
+```
+
+`helper_crew.gd` draws the helpers, `landmarks.gd` the camps and the flag.

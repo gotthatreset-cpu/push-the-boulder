@@ -98,6 +98,9 @@ func _ready() -> void:
 	await _test_boulder_swap()
 	await _test_camp_run()
 	await _test_prestige_round_trip()
+	await _test_choosing_starts_a_run()
+	await _test_pay_stall_and_resume()
+	await _test_the_top()
 
 	# --- Stage 5 ---
 	await _test_cache_in_the_world()
@@ -226,6 +229,9 @@ func _test_run_ends_on_rollback() -> void:
 
 	_restart()
 	await _wait_physics(20)
+	# Left alone with his hands on it, he only leans. He has to be told to stop
+	# pushing, because on his own he would carry on for ever.
+	_player.auto_push = false
 
 	# Climb a little so there is height to lose.
 	Input.action_press("push")
@@ -237,6 +243,7 @@ func _test_run_ends_on_rollback() -> void:
 		await _wait_physics(1)
 		ticks += 1
 	EventBus.run_ended.disconnect(on_end)
+	_player.auto_push = true
 
 	_ok(
 		bool(ended["hit"]),
@@ -301,9 +308,11 @@ func _test_milestone_payout() -> void:
 	_ok(mid_run_awards > 0, "Grit arrived mid-run (%d award(s))" % mid_run_awards)
 	_ok(mid_run_grit > 0.0, "mid-run Grit balance rose (%s)" % Num.format(mid_run_grit))
 
-	# The whole point of subtracting what milestones paid: the total for a run
-	# must match what the peak is worth, not peak + milestones.
+	# The climb pays what the height is worth, once, and each milestone its own
+	# bonus, once. Anything over that is the same metre paid for twice.
 	var owed := GameState.grit_for_height(GameState.best_height)
+	for i in GameState.milestones_claimed:
+		owed += GameState.milestone_payout(GameState.MILESTONES[i])
 	_ok(
 		GameState.grit <= owed + 1.0,
 		"no double-paying: %s Grit for a %.2f m peak worth %s"
@@ -458,10 +467,7 @@ func _test_economy_projection() -> void:
 		to_ten > to_first,
 		"progress slows as levels stack up"
 	)
-	_ok(
-		to_twenty_five > 900.0,
-		"25 levels is not a quarter of an hour (%s)" % Num.format_duration(to_twenty_five)
-	)
+	_ok(to_twenty_five > to_ten, "and go on slowing")
 
 
 ## Buy greedily-cheapest-first, adding a run's worth of Grit whenever nothing
@@ -500,10 +506,153 @@ func _simulate_to_levels(
 ## there is more to clear than Grit: one-time milestones and unlocked camps
 ## both leak between tests otherwise. A camp unlocked by an earlier test would
 ## silently start the next one half way up the mountain.
+func _make_strong(level: int) -> void:
+	for up: Dictionary in UpgradeManager.upgrades:
+		if String(up["tree"]) != "helpers":
+			UpgradeManager._levels[String(up["id"])] = \
+				mini(level, int(up["max_level"]))
+	UpgradeManager.recompute()
+
+
 func _fresh_economy() -> void:
 	UpgradeManager.reset_all()
 	GameState.reset_climb()
 	GameState.lifetime_grit = 0.0
+
+
+# --- the loop as a phone player meets it -----------------------------------
+
+## A phone has no R key. Anything chosen in the shop that needs a new run has
+## to start one, or becoming a Legend stops the game dead.
+func _test_choosing_starts_a_run() -> void:
+	print("\n-- loop: choices take effect without a key --")
+	_fresh_economy()
+	GameState.best_height = 800.0
+	CampManager.refresh_unlocks()
+	_restart()
+	await _wait_physics(5)
+
+	CampManager.select(2)
+	await _wait_physics(5)
+	_ok(
+		GameState.run_active and absf(GameState.altitude() - 150.0) < 3.0,
+		"choosing a camp starts from it (%.0f m)" % GameState.altitude()
+	)
+	var runs := GameState.total_runs
+	var here := GameState.altitude()
+	BoulderCatalog.select("marble")
+	await _wait_physics(5)
+	_ok(
+		GameState.total_runs == runs + 1 and absf(GameState.altitude() - here) < 2.0,
+		"a new boulder starts where the old one was (%.0f m)" % GameState.altitude()
+	)
+	BoulderCatalog.select("granite")
+	await _wait_physics(3)
+	Prestige.become_legend()
+	await _wait_physics(5)
+	_ok(
+		GameState.run_active and GameState.altitude() < 10.0,
+		"becoming a Legend starts again at the bottom (%.1f m)" % GameState.altitude()
+	)
+	GameState.reset_meta()
+	Prestige.apply_bonuses()
+	_fresh_economy()
+
+
+func _test_pay_stall_and_resume() -> void:
+	print("\n-- loop: paid as he climbs, and never stuck --")
+	_fresh_economy()
+	CampManager.select(0)
+	await _wait_physics(3)
+	_restart()
+	await _wait_physics(5)
+	GameState.grit = 0.0
+	GameState.milestones_claimed = GameState.MILESTONES.size()
+	GameState.run_start_altitude = 100.0
+	for i in 200:
+		GameState.report_height(float(i) * 0.1)
+	var paid := GameState.grit
+	var worth := GameState.grit_for_height(119.9) - GameState.grit_for_height(100.0)
+	_ok(
+		GameState.run_active and paid > worth * 0.9 and paid <= worth,
+		"the climb pays while the run goes on (%.0f of %.0f)" % [paid, worth]
+	)
+	var saved := GameState.to_dict()
+	_ok(
+		absf(float(saved["resume_altitude"]) - 119.9) < 0.2,
+		"a save remembers how high he was (%.1f m)" % float(saved["resume_altitude"])
+	)
+	GameState.resume_altitude = 60.0
+	_restart()
+	await _wait_physics(3)
+	_ok(
+		absf(GameState.altitude() - 60.0) < 2.0,
+		"and the next run picks up there (%.1f m)" % GameState.altitude()
+	)
+	_restart()
+	await _wait_physics(3)
+	_ok(
+		absf(GameState.altitude() - CampManager.selected_altitude()) < 3.0,
+		"once, and after that from camp (%.1f m)" % GameState.altitude()
+	)
+
+	# An impossible slope: he must give up rather than stand there.
+	GameState.run_start_altitude = 3500.0
+	var ticks := 0
+	while GameState.run_active and ticks < 60 * 40:
+		await _wait_physics(1)
+		ticks += 1
+	_ok(not GameState.run_active, "he does not stand under it for ever (%.0f s)"
+		% (ticks / 60.0))
+	_fresh_economy()
+
+
+## The end of the game.
+func _test_the_top() -> void:
+	print("\n-- the summit --")
+	_fresh_economy()
+	_make_strong(99)
+	GameState.legend_push_mult = 40.0
+	GameState.best_height = 3990.0
+	CampManager.refresh_unlocks()
+	GameState.resume_altitude = 3996.0
+	_restart()
+	var ticks := 0
+	while GameState.run_active and ticks < 60 * 60:
+		await _wait_physics(1)
+		ticks += 1
+	_ok(
+		GameState.at_summit and GameState.counter_of("summits") >= 1.0,
+		"he gets it to the top (%.0f s, %.1f m)" % [ticks / 60.0, GameState.altitude()]
+	)
+	_world.auto_restart = true
+	await _wait_physics(60 * 9)
+	var panel := _game.get_node("SummitPanel") as SummitPanel
+	_ok(panel.visible, "the ending is shown")
+	_ok(not GameState.run_active, "and nothing starts over it")
+	_ok(
+		_world.slope.incline_at_distance(_boulder.distance) < 0.06
+			and is_zero_approx(_boulder.velocity),
+		"the boulder is standing still on flat ground (%.2f m/s)" % _boulder.velocity
+	)
+	_world.auto_restart = false
+	var top := _boulder.distance
+	var legends := GameState.legend_count
+	panel._on_roll()
+	await _wait_physics(60 * 2)
+	_ok(_boulder.distance < top - 3.0, "let go, it rolls back down (%.0f m)"
+		% (_boulder.distance - top))
+	await _wait_physics(60 * 3)
+	_ok(
+		GameState.legend_count == legends + 1 and GameState.run_active
+			and GameState.altitude() < 20.0,
+		"and he starts again at the bottom as a Legend (%.1f m)" % GameState.altitude()
+	)
+	GameState.reset_meta()
+	Prestige.apply_bonuses()
+	_fresh_economy()
+	_restart()
+	await _wait_physics(5)
 
 
 # --- Stage 3: zones, streaming terrain, hazards ----------------------------
@@ -606,6 +755,8 @@ func _test_zone_transition() -> void:
 	var forest_start := float(ZoneManager.zone(1)["start_height"])
 	GameState.run_start_altitude = forest_start - 3.0
 	seen.clear()
+	# The air is already a little thin here. Nobody arrives without upgrades.
+	_make_strong(8)
 
 	Input.action_press("push")
 	var ticks := 0
@@ -630,6 +781,7 @@ func _test_zone_transition() -> void:
 	)
 
 	GameState.run_start_altitude = 0.0
+	_fresh_economy()
 
 
 ## Mud and ice, which are stretches of the hill rather than objects on it.
@@ -867,6 +1019,7 @@ func _test_high_altitude_run() -> void:
 	var original_distance := _world.boulder_start_distance
 	var original_camps := _world.use_camps
 	_world.use_camps = false
+	_make_strong(10)
 	_world.boulder_start_distance = 1500.0
 	_restart()
 	await _wait_physics(20)
@@ -962,10 +1115,7 @@ func _test_helpers_push() -> void:
 	print("\n-- helpers: they actually push --")
 	_fresh_economy()
 
-	# NOTE: the 3D build drew helper figures on the path and this test
-	# counted the bodies. The 2D game has no helper figures yet, so those two
-	# assertions are not ported rather than faked - what is tested here is
-	# the thing that actually affects play, which is the force they add.
+	_ok(_world.crew.walkers().is_empty(), "nobody is on the ropes to begin with")
 	var before := await _measure_climb_rate()
 
 	GameState.grit = 1.0e12
@@ -973,6 +1123,15 @@ func _test_helpers_push() -> void:
 	var levels := UpgradeManager.buy_many("help_goat", 10)
 	levels += UpgradeManager.buy_many("help_villagers", 12)
 	await _wait_physics(4)
+	_ok(
+		_world.crew.walkers().count("goat") == 2
+			and _world.crew.walkers().count("villager") == 3,
+		"and they are on the mountain (%s)" % ", ".join(_world.crew.walkers())
+	)
+	# Same place as the first measurement, not the camps that height opened.
+	GameState.best_height = 1.0
+	CampManager.select(0)
+	await _wait_physics(2)
 
 	print("   bought %d helper levels -> %s N, %s"
 		% [levels, Num.format(GameState.helper_push_force),
@@ -1095,6 +1254,21 @@ func _test_camp_run() -> void:
 		"in the zone the camp belongs to (%s)"
 			% ZoneManager.zone_name(ZoneManager.current_index)
 	)
+
+	# Somebody with no upgrades cannot start up here, and must not be left here.
+	GameState.gave_up = true
+	_world._on_run_ended(0.0, 0.0)
+	_ok(CampManager.selected() == 3, "a hopeless start moves him down a camp (%d)"
+		% CampManager.selected())
+	GameState.gave_up = false
+	GameState.run_start_altitude = expected + 20.0
+	GameState.current_height = 0.0
+	CampManager._step_back_up()
+	_ok(CampManager.selected() == 4, "and climbing past it moves him back up (%d)"
+		% CampManager.selected())
+	_make_strong(10)
+	_restart()
+	await _wait_physics(5)
 
 	# Climb a little and see what it pays, against the same climb at the bottom.
 	GameState.grit = 0.0

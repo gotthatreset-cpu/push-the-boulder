@@ -949,6 +949,19 @@ func _check_zone_data() -> void:
 		if code.contains("EventBus.%s.connect" % signal_name) \
 				and not code.contains("EventBus.%s.emit" % signal_name):
 			unsent.append(signal_name)
+	# The same for counters: the Stats page showed "Mud crossed  0" for ever.
+	var uncounted: Array[String] = []
+	var reads := RegEx.create_from_string("counter_of\\(\"(\\w+)\"\\)")
+	for found: RegExMatch in reads.search_all(code):
+		var counter := found.get_string(1)
+		if not code.contains('bump("%s"' % counter) \
+				and not (counter in ["mud_crossed", "ice_crossed"]
+					and code.contains('bump(kind + "_crossed")')):
+			uncounted.append(counter)
+	_ok(
+		uncounted.is_empty(),
+		"every counter shown is counted somewhere (%s)" % ", ".join(uncounted)
+	)
 	_ok(
 		unsent.is_empty(),
 		"every signal something listens for is sent (%s)" % ", ".join(unsent)

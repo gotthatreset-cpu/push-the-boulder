@@ -107,7 +107,8 @@ func _ready() -> void:
 	print("achievements %d / %d, stardust %d" % [
 		Achievements.earned_count(), Achievements.achievements.size(),
 		GameState.lifetime_stardust])
-	get_tree().quit()
+	# Non-zero if the mountain could not be finished, so a script can tell.
+	get_tree().quit(0 if GameState.at_summit else 1)
 
 
 func _buy_all() -> void:

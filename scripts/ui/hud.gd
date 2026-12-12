@@ -56,6 +56,10 @@ var _upgrade_bar: UpgradeBar
 var _bottom_pinned: Array[Dictionary] = []
 var _toast_queue: Array[Dictionary] = []
 var _toast_showing: bool = false
+var _told_of_legend: bool = false
+const FLOATER_GAP_MSEC := 1300
+var _unshown_grit: float = 0.0
+var _last_floater: int = -FLOATER_GAP_MSEC
 
 
 func _ready() -> void:
@@ -177,9 +181,6 @@ func _layout_top() -> void:
 	if _hint != null:
 		# A touch screen has a real Upgrades button in the same corner.
 		_hint.visible = not Platform.touch
-	var again := get_node_or_null("RunEnd/Box/Hint") as Label
-	if again != null and Platform.touch:
-		again.text = "Spend your Grit on the cards below"
 
 
 ## Keep whatever is pinned to the bottom clear of the upgrade row.
@@ -232,9 +233,29 @@ func _anything_affordable() -> bool:
 
 # --- signal handlers -------------------------------------------------------
 
-func _on_height_changed(height: float) -> void:
+## Always in metres. Kilometres to two places only move every ten metres, so
+## above a thousand he looked as if he had stopped.
+static func _metres(height: float) -> String:
+	if height < 1000.0:
+		return Num.format_height(height)
+	var whole := str(floori(height))
+	return "%s,%s m" % [whole.left(-3), whole.right(3)]
+
+
+func _on_height_changed(_height: float) -> void:
 	if _height_label != null:
-		_height_label.text = Num.format_height(height)
+		# Where he is on the mountain, not how far this run has come: started
+		# from a camp at 1200 m, that said "1.9 m".
+		_height_label.text = _metres(GameState.altitude())
+	if not _told_of_legend and GameState.legend_count == 0 \
+			and Prestige.can_become_legend():
+		_told_of_legend = true
+		if not Achievements.is_earned("first_legend"):
+			_toast(
+				"You could become a Legend",
+				"Start the climb again, stronger for good. It is in Upgrades, under Legend.",
+				Color(1.0, 0.86, 0.52)
+			)
 	_refresh_zone_label()
 
 
@@ -293,23 +314,48 @@ func _on_stamina_changed(current: float, maximum: float) -> void:
 
 
 func _on_run_started() -> void:
+	if GameState.total_runs == 1:
+		_toast(
+			"He climbs on his own",
+			"Hold to shove harder, and let go before he tires. Spend Grit on the cards below."
+				if Platform.touch else
+			"Hold Space to shove harder, and let go before he tires. Spend Grit with Tab.",
+			UiTheme.ACCENT
+		)
 	if _run_end == null:
 		return
 	var tw := create_tween()
 	tw.tween_property(_run_end, "modulate:a", 0.0, 0.25)
-	tw.tween_callback(func() -> void: _run_end.visible = false)
+	# Unless another run ended while this was fading.
+	tw.tween_callback(func() -> void:
+		if GameState.run_active:
+			_run_end.visible = false
+	)
 
 
 func _on_run_ended(peak_height: float, grit_earned: float) -> void:
 	_refresh_best()
-	if _run_end == null:
+	# The top has a panel of its own.
+	if GameState.at_summit and _zone_label != null:
+		_zone_label.text = "The summit"
+	if _run_end == null or GameState.at_summit:
 		return
 	if _run_end_title != null:
-		_run_end_title.text = "The boulder got away"
+		_run_end_title.text = "He can't get it any higher" if GameState.gave_up \
+			else "The boulder got away"
 	if _run_end_detail != null:
 		_run_end_detail.text = "Reached %s   ·   +%s Grit" % [
-			Num.format_height(peak_height), Num.format(grit_earned)
+			Num.format_height(GameState.run_start_altitude + peak_height),
+			Num.format(grit_earned)
 		]
+	var again := get_node_or_null("RunEnd/Box/Hint") as Label
+	if again != null:
+		if not GameState.gave_up:
+			again.text = "Going again from camp"
+		elif peak_height < GameWorld.TOO_HIGH_A_START and CampManager.selected() > 0:
+			again.text = "Trying from a camp further down"
+		else:
+			again.text = "More Strength would get it past here"
 	_run_end.visible = true
 	_run_end.scale = Vector2(0.94, 0.94)
 	_run_end.pivot_offset = _run_end.size * 0.5
@@ -321,7 +367,15 @@ func _on_run_ended(peak_height: float, grit_earned: float) -> void:
 
 
 func _on_grit_awarded(amount: float, world_position: Vector2) -> void:
-	_spawn_floater("+%s Grit" % Num.format(amount), world_position)
+	# The climb pays every metre, and late on that is several times a second.
+	# Added up, so the numbers can be read instead of piling on each other.
+	_unshown_grit += amount
+	var now := Time.get_ticks_msec()
+	if now - _last_floater < FLOATER_GAP_MSEC and GameState.run_active:
+		return
+	_last_floater = now
+	_spawn_floater("+%s Grit" % Num.format(_unshown_grit), world_position)
+	_unshown_grit = 0.0
 
 
 func _on_milestone(height: float) -> void:
@@ -556,7 +610,7 @@ func _shop_hint(available: bool) -> String:
 
 func _refresh_best() -> void:
 	if _best_label != null:
-		_best_label.text = "Best  %s" % Num.format_height(GameState.best_height)
+		_best_label.text = "Best  %s" % _metres(GameState.best_height)
 
 
 ## Floating number anchored to a world position, so "+Grit" appears where the

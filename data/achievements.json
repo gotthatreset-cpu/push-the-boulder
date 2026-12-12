@@ -203,18 +203,18 @@
 			"id": "hundred_runs",
 			"category": "endurance",
 			"name": "Habitual",
-			"desc": "Start a hundred runs.",
+			"desc": "Start fifty runs.",
 			"stat": "total_runs",
-			"at": 100.0,
+			"at": 50.0,
 			"reward": { "grit": 2000 }
 		},
 		{
 			"id": "thousand_runs",
 			"category": "endurance",
 			"name": "The Punishment",
-			"desc": "Start a thousand runs. It was always going to come to this.",
+			"desc": "Start two hundred runs. It was always going to come to this.",
 			"stat": "total_runs",
-			"at": 1000.0,
+			"at": 200.0,
 			"reward": { "stardust": 5 }
 		},
 		{
@@ -229,9 +229,9 @@
 			"id": "slips_500",
 			"category": "endurance",
 			"name": "It Happens",
-			"desc": "Lose your grip five hundred times.",
+			"desc": "Lose your grip two hundred times.",
 			"stat": "lifetime_slips",
-			"at": 500.0,
+			"at": 200.0,
 			"reward": { "stardust": 2 }
 		},
 		{

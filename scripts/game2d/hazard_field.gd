@@ -178,6 +178,7 @@ func update(boulder: Boulder2D) -> void:
 		var active := bool(_active_surfaces.get(kind, false))
 		if should and not active:
 			boulder.enter_surface(kind)
+			GameState.bump(kind + "_crossed")
 			_active_surfaces[kind] = true
 		elif active and not should:
 			boulder.exit_surface(kind)
