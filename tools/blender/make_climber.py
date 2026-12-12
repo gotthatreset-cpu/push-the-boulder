@@ -50,6 +50,9 @@ UPPER_ARM = 0.172
 FOREARM = 0.157
 THIGH = 0.245
 SHIN = 0.238
+## Climber.ELBOW_BEND / KNEE_BEND: elbows drop, knees lead.
+ELBOW_BEND = -1.0
+KNEE_BEND = 1.0
 
 ## The two numbers the baked hand position is derived from.
 ##
@@ -220,9 +223,8 @@ def pose(cycle: str, t: float) -> dict:
     swing = 0.06 if standing else 0.17
     front_foot = (spread + front_phase * swing, max(front_phase, 0.0) * lift)
     back_foot = (-spread + back_phase * swing, max(back_phase, 0.0) * lift)
-    # Knees bend forward, up-hill, so flip is negative on this layout.
-    front_knee = solve_joint(hip, front_foot, h * THIGH, h * SHIN, -1.0)
-    back_knee = solve_joint(hip, back_foot, h * THIGH, h * SHIN, -1.0)
+    front_knee = solve_joint(hip, front_foot, h * THIGH, h * SHIN, KNEE_BEND)
+    back_knee = solve_joint(hip, back_foot, h * THIGH, h * SHIN, KNEE_BEND)
 
     if cycle != "push":
         # Only the push cycle grips the rock.
@@ -249,8 +251,8 @@ def pose(cycle: str, t: float) -> dict:
         far_hand = hand_target(lean, FAR_AIM)
 
     far_shoulder = (shoulder[0], shoulder[1] - 0.02)
-    far_elbow = solve_joint(far_shoulder, far_hand, h * UPPER_ARM, h * FOREARM, 1.0)
-    near_elbow = solve_joint(shoulder, near_hand, h * UPPER_ARM, h * FOREARM, 1.0)
+    far_elbow = solve_joint(far_shoulder, far_hand, h * UPPER_ARM, h * FOREARM, ELBOW_BEND)
+    near_elbow = solve_joint(shoulder, near_hand, h * UPPER_ARM, h * FOREARM, ELBOW_BEND)
 
     return {
         "hip": tuple(hip), "shoulder": tuple(shoulder), "head": tuple(head),

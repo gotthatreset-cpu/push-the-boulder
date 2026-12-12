@@ -69,6 +69,14 @@ const FOREARM := 0.157
 const THIGH := 0.245
 const SHIN := 0.238
 
+## Which way each joint folds, for a figure facing up-hill (+x), y up.
+## Elbows drop below the arm and trail behind a hanging one; knees lead.
+## Both signs were the other way round for a long time, giving him elbows
+## that folded upward and knees that folded backward like a bird's. validate
+## measures the direction, because a wrong sign still solves perfectly.
+const ELBOW_BEND := -1.0
+const KNEE_BEND := 1.0
+
 # --- the Blender sheet; see tools/blender/make_climber.py and docs/ASSETS.md
 const SHEET: Texture2D = preload("res://assets/sprites/climber_cycles.png")
 const SHEET_TILE := Vector2(256.0, 256.0)
@@ -288,9 +296,8 @@ func _draw_figure() -> void:
 	var front_foot := Vector2(spread + front_phase * 0.17, maxf(front_phase, 0.0) * lift)
 	var back_foot := Vector2(-spread + back_phase * 0.17, maxf(back_phase, 0.0) * lift)
 
-	# Knees bend forward (up-hill), so flip is negative on this layout.
-	var front_knee := _solve_joint(hip, front_foot, h * THIGH, h * SHIN, -1.0)
-	var back_knee := _solve_joint(hip, back_foot, h * THIGH, h * SHIN, -1.0)
+	var front_knee := _solve_joint(hip, front_foot, h * THIGH, h * SHIN, KNEE_BEND)
+	var back_knee := _solve_joint(hip, back_foot, h * THIGH, h * SHIN, KNEE_BEND)
 
 	# Only a figure that is actually driving grips the rock. Resting, he has
 	# let go, and reaching for it from a shoulder that can no longer get
@@ -301,7 +308,7 @@ func _draw_figure() -> void:
 		else _idle_hand(h, -0.05)
 	var far_shoulder := shoulder_mid + Vector2(0.0, -0.02)
 	var far_elbow := _solve_joint(
-		far_shoulder, far_hands, h * UPPER_ARM, h * FOREARM, 1.0
+		far_shoulder, far_hands, h * UPPER_ARM, h * FOREARM, ELBOW_BEND
 	)
 
 	# --- far side first, so the near limbs read as nearest ---
@@ -317,7 +324,7 @@ func _draw_figure() -> void:
 	# --- near leg and near arm ---
 	_limb(front_foot, front_knee, hip, cloth)
 	var near_elbow := _solve_joint(
-		shoulder_mid, local_hands, h * UPPER_ARM, h * FOREARM, 1.0
+		shoulder_mid, local_hands, h * UPPER_ARM, h * FOREARM, ELBOW_BEND
 	)
 	_limb(shoulder_mid, near_elbow, local_hands, cloth)
 	draw_circle(_px(local_hands), HAND * Slope.PIXELS_PER_METRE, cloth)

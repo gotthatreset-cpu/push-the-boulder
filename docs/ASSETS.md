@@ -221,6 +221,13 @@ enough back that the arms clamp about a quarter of a metre short - a figure
 standing stiff-armed at thin air. He has let go when he is resting, so the
 arms come down and swing with the stride.
 
+### Every joint folded the wrong way
+
+Elbows bent upward and knees bent backward, in the drawn figure and in the
+port of it. The solver takes a sign for which way to fold and is equally happy
+with either, so nothing failed. The signs are named now, `ELBOW_BEND` and
+`KNEE_BEND`, and `validate` checks the direction each one produces.
+
 ### The drawn rock is not the sphere the maths uses
 
 The last gap was not a bug in the pose at all. The hands were landing exactly

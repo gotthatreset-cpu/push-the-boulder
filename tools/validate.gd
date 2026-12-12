@@ -2354,6 +2354,19 @@ func _check_baked_pose() -> void:
 			% [starter, Climber.SPRITE_ROCK_RADIUS]
 	)
 
+	# Joints have to fold the way a body does. The IK is equally happy either
+	# way round, so only the DIRECTION of the fold can catch a wrong sign.
+	var arm := Climber._solve_joint(
+		Vector2.ZERO, Vector2(0.45, -0.10), 0.30, 0.28, Climber.ELBOW_BEND
+	)
+	_ok(arm.y < -0.10 * arm.x / 0.45,
+		"a reaching arm's elbow drops below it (%.2f, %.2f)" % [arm.x, arm.y])
+	var leg := Climber._solve_joint(
+		Vector2.ZERO, Vector2(0.0, -0.75), 0.43, 0.42, Climber.KNEE_BEND
+	)
+	_ok(leg.x > 0.0,
+		"a standing leg's knee bends forward (%.2f, %.2f)" % [leg.x, leg.y])
+
 	# The bug this whole pose went wrong on: his hands finished BEHIND the
 	# shoulder that drives them, so he shoved the rock with his chest.
 	#
