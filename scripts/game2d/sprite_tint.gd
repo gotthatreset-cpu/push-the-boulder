@@ -29,3 +29,14 @@ static func for_colour(wanted: Color, sheet_mean: float, sheet_peak: float) -> C
 	if brightest > 0.0:
 		gain = minf(gain, 1.0 / maxf(sheet_peak * brightest, 0.001))
 	return Color(wanted.r * gain, wanted.g * gain, wanted.b * gain, wanted.a)
+
+
+## One picture on a sheet, less a hair off its top and sides.
+##
+## The art stands on the bottom edge of its tile, and the tile above it on the
+## sheet does too. Scaled, the two smear together by half a pixel, which drew
+## a faint dotted line in the air over every plant from the second row down.
+static func tile_rect(column: int, row: int, tile: Vector2) -> Rect2:
+	return Rect2(
+		column * tile.x + 1.0, row * tile.y + 1.0, tile.x - 2.0, tile.y - 1.0
+	)

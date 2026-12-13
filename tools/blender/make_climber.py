@@ -2,10 +2,11 @@
 
 Run it as:
 
-    blender --background --python tools/blender/make_climber.py -- <outdir> [frames] [gloves]
+    blender --background --python tools/blender/make_climber.py -- <outdir> [frames] [gloves] [cycle]
 
 `gloves` renders the same 48 frames with everything but the hands cut out,
-which gives the engine a layer it can tint for the Gloves cosmetics.
+which gives the engine a layer it can tint for the Gloves cosmetics. Naming a
+cycle renders only that one, numbered as it is in the whole set.
 
 THE POSE MATHS IS THE GAME'S OWN, PORTED
 `climber.gd` already poses the figure: a lean that grows with effort, a stride
@@ -27,10 +28,11 @@ not sell: a shoulder SURGE on the power stroke, a head bob at twice stride
 frequency, and hands that stay planted on the rock while the body drives
 through them - which is what shoving something actually looks like.
 
-THREE CYCLES, NOT ONE
+FOUR CYCLES, NOT ONE
 push  - shoving, full effort, hands on the rock
 rest  - still walking behind the rock but not driving, more upright
 stand - the rock is gone; upright, arms down, a slow idle sway
+cheer - the top: jumping on the spot, twice a cycle, with both arms up
 
 The first two are keyed to the stride clock, which runs on DISTANCE, so the
 legs never cycle while standing still. The third is keyed to time, because an
@@ -141,7 +143,7 @@ TILE_METRES = (2.20, 2.20)
 ## so the engine cannot assume the middle and is told this instead.
 ORIGIN_X = 0.80
 
-CYCLES = ("push", "rest", "stand")
+CYCLES = ("push", "rest", "stand", "cheer")
 SAMPLES = 48
 ## Tube radii, in metres. A stickman, so these are thin and nearly uniform;
 ## the spine is the only part given any bulk.
@@ -183,14 +185,44 @@ def solve_joint(root, target, bone_a, bone_b, flip):
     )
 
 
+def cheer(t: float) -> dict:
+    """Up with a straight body, down into the knees, arms waving above him.
+    Outfit.neck_at() and head_at() in the game do the same sums."""
+    h = BODY_HEIGHT
+    beat = math.sin(t * math.tau * 2.0)
+    up, squat = max(beat, 0.0) * 0.15, max(-beat, 0.0) * 0.09
+    wave = math.sin(t * math.tau) * 0.06
+    rest = shoulder_at(0.0)
+    hip = (0.06, h * 0.50 + up - squat)
+    shoulder = (rest[0], rest[1] + up - squat)
+    head = (shoulder[0] + 0.035, shoulder[1] + h * 0.140)
+    feet = ((0.20, up), (-0.14, up))
+    near_hand = (shoulder[0] + 0.22 + wave, shoulder[1] + 0.44)
+    far_hand = (shoulder[0] - 0.20 + wave, shoulder[1] + 0.46)
+    far_shoulder = (shoulder[0], shoulder[1] - 0.02)
+    return {
+        "hip": hip, "shoulder": shoulder, "head": head,
+        "front_foot": feet[0], "back_foot": feet[1],
+        "front_knee": solve_joint(hip, feet[0], h * THIGH, h * SHIN, KNEE_BEND),
+        "back_knee": solve_joint(hip, feet[1], h * THIGH, h * SHIN, KNEE_BEND),
+        "near_hand": near_hand, "far_hand": far_hand,
+        "near_elbow": solve_joint(
+            shoulder, near_hand, h * UPPER_ARM, h * FOREARM, ELBOW_BEND),
+        "far_elbow": solve_joint(
+            far_shoulder, far_hand, h * UPPER_ARM, h * FOREARM, -ELBOW_BEND),
+    }
+
+
 def pose(cycle: str, t: float) -> dict:
     """Joint positions in metres, y up, origin at the foot on the ground.
 
     `t` is the phase through the cycle, 0..1.
     """
     h = BODY_HEIGHT
+    if cycle == "cheer":
+        return cheer(t)
     standing = cycle == "stand"
-    effort = {"push": 1.0, "rest": 0.14, "stand": 0.0}[cycle]
+    effort = {"push": 1.0, "rest": 0.14, "stand": 0.0, "cheer": 0.0}[cycle]
     lean = effort
 
     stride = t * math.tau
@@ -426,11 +458,14 @@ def configure_render(outdir: str) -> None:
     os.makedirs(outdir, exist_ok=True)
 
 
-def render_all(outdir: str, per_cycle: int, gloves: bool) -> list:
+def render_all(outdir: str, per_cycle: int, gloves: bool, only: str = "") -> list:
     material = _material(0.58)
     paths = []
     index = 0
     for cycle in CYCLES:
+        if only and cycle != only:
+            index += per_cycle
+            continue
         for step in range(per_cycle):
             # Phase from step/per_cycle, NOT step/(per_cycle - 1): the last
             # frame must not repeat the first or the loop stutters once per
@@ -459,7 +494,8 @@ def main() -> int:
     clear_scene()
     build_camera_and_lights()
     configure_render(outdir)
-    paths = render_all(outdir, per_cycle, "gloves" in args)
+    paths = render_all(outdir, per_cycle, "gloves" in args,
+                       next((a for a in args if a in CYCLES), ""))
 
     print("RENDERED %d frames into %s" % (len(paths), outdir))
     print("CYCLES=%s FRAMES_PER_CYCLE=%d TILE=%dx%d COLUMNS=%d" % (

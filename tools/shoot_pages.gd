@@ -58,6 +58,12 @@ func _ready() -> void:
 	for tab: String in shop._tab_buttons:
 		shop._select_tree(tab)
 		await _shot("shop_" + tab.trim_prefix("@"))
+	shop._select_tree("@cosmetics")
+	for id: String in ["cape_red", "cape_star", "hat_crown"]:
+		shop._mirror.try_on(Cosmetics.definition(id))
+		(shop._rows_box.get_parent() as ScrollContainer).scroll_vertical = 500
+		await _frames(20)
+		await _shot("try_" + id)
 	shop.close()
 	await _frames(2)
 
@@ -76,6 +82,29 @@ func _ready() -> void:
 		await _frames(120)
 		await _shot("zone_%d" % camp)
 
+	# Dressed up, two or three different ways.
+	GameState.stardust = 999
+	for wanted: Array in [
+		["outfit_red", "hat_viking", "cape_royal", 0], ["outfit_rainbow", "hat_crown", "cape_red", 3],
+		["outfit_gold", "hat_halo", "cape_blue", 5], ["outfit_white", "hat_wizard", "cape_star", 7],
+	]:
+		for id: String in wanted.slice(0, 3):
+			Cosmetics.buy(id)
+			Cosmetics.equip(id)
+		CampManager.select(wanted[3])
+		world.begin_run()
+		await _frames(140)
+		await _shot("look_%d" % wanted[3])
+
+	# Each boulder, in a zone that shows it off.
+	for wanted: Array in [["marble", 1], ["gold", 2], ["crystal", 5], ["meteorite", 7]]:
+		CampManager.select(wanted[1])
+		GameState.boulder_id = wanted[0]
+		world.begin_run()
+		await _frames(140)
+		await _shot("boulder_" + String(wanted[0]))
+	GameState.boulder_id = "granite"
+
 	# And the things lying in the way, which a camp may not start beside.
 	for wanted: Array in [["mud", 1], ["ice", 4], ["cache", 4]]:
 		CampManager.select(wanted[1])
@@ -90,12 +119,32 @@ func _ready() -> void:
 			index += 1
 		world.boulder.distance = at - 4.2
 		world.climber.distance = world.boulder.distance - 2.2
+		world._camera_at = world._camera_target()
 		await _frames(45)
 		await _shot("thing_" + String(wanted[0]))
 
 	GameState.end_run(Vector2.ZERO)
 	await _frames(40)
 	await _shot("run_end")
+
+	# The top, from a few metres short of it, and then giving it all up.
+	world.auto_restart = false
+	GameState.best_height = 3990.0
+	for up: Dictionary in UpgradeManager.upgrades:
+		UpgradeManager._levels[String(up["id"])] = int(up["max_level"])
+	UpgradeManager.recompute()
+	GameState.legend_push_mult = 40.0
+	GameState.resume_altitude = 3996.0
+	world.begin_run()
+	while not GameState.at_summit:
+		await _frames(1)
+	for k in 4:
+		await _seconds([0.5, 1.2, 1.5, 2.6][k])
+		await _shot("summit_%d" % k)
+	(game.get_node("SummitPanel") as SummitPanel)._on_roll()
+	for k in 6:
+		await _seconds([1.5, 2.4, 0.5, 0.7, 1.0, 1.6][k])
+		await _shot("legend_%d" % k)
 	get_tree().quit()
 
 
@@ -109,6 +158,10 @@ func _open(path: String) -> Node:
 func _frames(count: int) -> void:
 	for _i in count:
 		await get_tree().process_frame
+
+
+func _seconds(count: float) -> void:
+	await get_tree().create_timer(count).timeout
 
 
 func _shot(label: String) -> void:

@@ -65,6 +65,8 @@ func _reset_timers() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if GameState.cutscene:
+		return
 	if not enabled or _boulder == null or not GameState.run_active:
 		return
 	_apply_gravity()

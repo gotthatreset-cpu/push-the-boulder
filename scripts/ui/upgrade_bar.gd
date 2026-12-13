@@ -21,10 +21,14 @@ extends Control
 signal bar_height_changed(height: float)
 
 ## Left click buys one level. Right click spends down to nothing.
-const CARD_HEIGHT := 70.0
+const CARD_HEIGHT := 78.0
 ## Upright, five cards share 500 units, so a name gets two lines to sit on
 ## rather than being cut off in the middle of a word.
-const CARD_HEIGHT_PORTRAIT := 108.0
+const CARD_HEIGHT_PORTRAIT := 122.0
+## The picture of what is for sale: down the left side, or in the corner when
+## the screen is upright and there is no side to spare.
+const PICTURE := 56.0
+const PICTURE_PORTRAIT := 27.0
 ## Space above and below the cards.
 const PADDING := 14.0
 
@@ -110,13 +114,25 @@ func _apply_layout() -> void:
 	for entry: Dictionary in _cards:
 		(entry["button"] as Button).custom_minimum_size = Vector2(0.0, card)
 		var column := entry["column"] as Control
-		column.offset_left = 6.0 if portrait else 8.0
-		column.offset_right = -4.0 if portrait else -8.0
-		for key: String in ["name_label", "cost_label"]:
+		column.offset_left = 5.0 if portrait else PICTURE + 20.0
+		var picture := entry["picture"] as Control
+		var across := PICTURE_PORTRAIT if portrait else PICTURE
+		picture.size = Vector2(across, across)
+		picture.position = Vector2(5.0, 4.0) if portrait \
+			else Vector2(11.0, (card - across) * 0.5)
+		# Upright, the tree's name sits beside the picture instead of over it.
+		(entry["beside"] as Control).custom_minimum_size = \
+			Vector2(PICTURE_PORTRAIT - 1.0 if portrait else 0.0, 0.0)
+		(entry["tree_label"] as Label).custom_minimum_size.y = \
+			PICTURE_PORTRAIT - 1.0 if portrait else 0.0
+		(entry["tree_label"] as Label).add_theme_font_size_override(
+			"font_size", UiTheme.FONT_SMALL - (4 if portrait else 2))
+		column.offset_right = -2.0 if portrait else -8.0
+		for key: String in ["effect_label", "name_label", "cost_label"]:
 			var label := entry[key] as Label
 			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if portrait \
 				else TextServer.AUTOWRAP_OFF
-			label.max_lines_visible = 2 if portrait else 1
+			label.max_lines_visible = 2 if portrait and key != "name_label" else 1
 			# A clipped label claims no height, so a wrapped one vanishes.
 			label.clip_text = not portrait
 	_refresh_all()
@@ -169,18 +185,43 @@ func _build_cards() -> void:
 		column.add_theme_constant_override("separation", 0)
 		button.add_child(column)
 
+		var picture := UpgradeIcons.image(null)
+		button.add_child(picture)
+
+		var top := HBoxContainer.new()
+		top.add_theme_constant_override("separation", 2)
+		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		column.add_child(top)
+		var beside := Control.new()
+		beside.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		top.add_child(beside)
+
 		var tree_label := Label.new()
+		tree_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		tree_label.clip_text = true
+		tree_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tree_label.text = String(tree.get("name", tree_id)).to_upper()
 		tree_label.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL - 2)
 		tree_label.add_theme_color_override(
 			"font_color", _tree_colour(tree)
 		)
 		tree_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		column.add_child(tree_label)
+		top.add_child(tree_label)
+
+		# What the next level gives. This is the line people buy from, so it
+		# is the bright one; the name only says which upgrade it was.
+		var effect_label := Label.new()
+		effect_label.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL)
+		effect_label.add_theme_color_override("font_color", UiTheme.TEXT)
+		effect_label.add_theme_constant_override("line_spacing", -2)
+		effect_label.clip_text = true
+		effect_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		column.add_child(effect_label)
 
 		var name_label := Label.new()
-		name_label.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL)
-		name_label.add_theme_color_override("font_color", UiTheme.TEXT)
+		name_label.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL - 3)
+		name_label.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+		name_label.add_theme_constant_override("line_spacing", -2)
 		name_label.clip_text = true
 		name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		column.add_child(name_label)
@@ -194,6 +235,10 @@ func _build_cards() -> void:
 			"tree_id": tree_id,
 			"button": button,
 			"column": column,
+			"picture": picture,
+			"beside": beside,
+			"tree_label": tree_label,
+			"effect_label": effect_label,
 			"name_label": name_label,
 			"cost_label": cost_label,
 			"upgrade_id": "",
@@ -281,6 +326,7 @@ func _next_upgrade_in(tree_id: String) -> String:
 func _refresh_card(index: int) -> void:
 	var card := _cards[index]
 	var tree_id := String(card["tree_id"])
+	var effect_label := card["effect_label"] as Label
 	var name_label := card["name_label"] as Label
 	var cost_label := card["cost_label"] as Label
 	var button := card["button"] as Button
@@ -289,12 +335,18 @@ func _refresh_card(index: int) -> void:
 	card["upgrade_id"] = id
 	_cards[index] = card
 
+	(card["picture"] as TextureRect).texture = UpgradeIcons.of(id) \
+		if not id.is_empty() else UpgradeIcons.of_tab(tree_id)
+	(card["picture"] as CanvasItem).modulate = \
+		Color(0.4, 0.4, 0.45) if id.is_empty() else Color.WHITE
+
 	if id.is_empty():
 		# Either everything in the tree is bought, or the next row is locked
 		# behind something. Say which - a dead button with no reason is the
 		# worst of the three.
 		var locked := _first_lock_reason(tree_id)
-		name_label.text = "Maxed" if locked.is_empty() else "Locked"
+		effect_label.text = "All bought" if locked.is_empty() else "Locked"
+		name_label.text = " "
 		cost_label.text = "-" if locked.is_empty() else locked
 		cost_label.add_theme_color_override("font_color", UiTheme.TEXT_FAINT)
 		button.disabled = true
@@ -306,17 +358,17 @@ func _refresh_card(index: int) -> void:
 	var maximum := UpgradeManager.max_level_of(id)
 	name_label.text = String(definition.get("name", id))
 	button.disabled = false
+	var gains := UpgradeManager.next_level_gains(id)
+	effect_label.text = String(gains[0]["short"]) if not gains.is_empty() \
+		else "nothing more"
+	var told: Array[String] = []
+	for gain: Dictionary in gains:
+		told.append("%s\n%s" % [gain["gives"], gain["means"]])
 	button.tooltip_text = "%s\n\nLevel %d of %d\nRight click to buy as many as you can afford." % [
-		String(definition.get("desc", "")), level, maximum,
+		"\n\n".join(told), level, maximum,
 	]
-	cost_label.text = _cost_text(level, UpgradeManager.cost_of(id))
+	cost_label.text = "%s Grit" % Num.format(UpgradeManager.cost_of(id), 0)
 	_refresh_affordability(index)
-
-
-## Level and price: side by side where there is room, stacked where not.
-func _cost_text(level: int, cost: float) -> String:
-	var between := "\n" if Platform.is_portrait() else "  ·  "
-	return "Lv %d%s%s" % [level, between, Num.format(cost, 0)]
 
 
 func _first_lock_reason(tree_id: String) -> String:

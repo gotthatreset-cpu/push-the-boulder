@@ -74,6 +74,10 @@ func _ready() -> void:
 
 	# --- Stage 4 ---
 	_check_boulders()
+	_check_the_boulder_rolls_the_right_way()
+	_check_the_icons()
+	_check_every_upgrade_says_and_gives()
+	_check_new_art_and_sound()
 	_check_camps()
 	_check_prestige()
 	_check_camp_economy()
@@ -115,6 +119,9 @@ func _ready() -> void:
 	await _check_slope_geometry()
 	_step("climber")
 	await _check_climber()
+
+	_step("hero powers")
+	_check_hero_powers()
 
 	_check_save_roundtrip()
 	_check_backup_recovery()
@@ -431,27 +438,22 @@ func _check_stat_contract() -> void:
 
 
 ## Braced Core, Iron Wrists and Overdrive raised a steering stat that nothing
-## in the 2D game read, so they took Grit and did nothing. They have to move
-## the point where he RESTS: he stops before slips begin, so an upgrade that
-## only touched slipping would still be invisible in normal play.
+## in the 2D game read, so they took Grit and did nothing. They move the point
+## where his hands start to go, which every climb now passes on its way to empty.
 func _check_grip_upgrades() -> void:
 	var pusher := Pusher.new()
 	UpgradeManager.reset_all()
-	var last := pusher.rest_ratio()
+	var last := pusher.danger_ratio()
 	for id: String in ["str_core", "str_wrists", "str_overdrive"]:
 		UpgradeManager._levels[id] = UpgradeManager.max_level_of(id)
 		UpgradeManager.recompute()
-		var now := pusher.rest_ratio()
+		var now := pusher.danger_ratio()
 		_ok(
 			now < last - 0.01,
-			"%s lets him push on for longer (rests at %.0f%%, was %.0f%%)" % [
+			"%s holds his grip for longer (to %.0f%% of the bar, was %.0f%%)" % [
 				String(UpgradeManager.definition(id)["name"]), now * 100.0, last * 100.0]
 		)
 		last = now
-	_ok(
-		pusher.rest_ratio() > pusher.danger_ratio(),
-		"and he still rests before his hands start to go"
-	)
 	pusher.free()
 	UpgradeManager.reset_all()
 
@@ -816,12 +818,26 @@ func _check_shop_ui() -> void:
 	# Buy through the UI rather than through the manager, so the signal round
 	# trip and the rebuild it triggers are both exercised.
 	var before := UpgradeManager.level_of("str_shoulder")
+	shop._refresh_dots()
+	_ok((shop._tab_dots["strength"] as Control).visible,
+		"a spot marks the tab where something can be bought")
 	shop._on_buy_pressed("str_shoulder")
 	await get_tree().process_frame
 	_ok(
 		UpgradeManager.level_of("str_shoulder") == before + 1,
 		"buying through the shop raises the level"
 	)
+
+	# Giving up the climb is hours of work and one tap wide.
+	var was_best := GameState.best_height
+	var was_count := GameState.legend_count
+	GameState.best_height = 900.0
+	var give_up := Button.new()
+	shop._on_prestige_pressed(give_up)
+	_ok(Prestige.points_available() > 0 and GameState.legend_count == was_count,
+		"becoming a Legend is asked about before it is done")
+	give_up.free()
+	GameState.best_height = was_best
 
 	# By its button: a phone has no Tab or Esc, and without one the only way
 	# out of the shop there was to kill the app.
@@ -1145,7 +1161,7 @@ func _check_boulders() -> void:
 	_ok(
 		float(rolled["marble"]) > float(rolled["granite"]) * 1.2
 			and float(rolled["gold"]) < float(rolled["granite"]) * 0.97,
-		"Marble slides back more than Granite while he rests, Gold less (%.2f / %.2f / %.2f m)"
+		"Marble slides back more than Granite, Gold less (%.2f / %.2f / %.2f m)"
 			% [rolled["marble"], rolled["granite"], rolled["gold"]]
 	)
 	_ok(
@@ -1217,6 +1233,185 @@ func _check_boulders() -> void:
 	BoulderCatalog.refresh_unlocks()
 
 
+## Measured off the picture. The render script turned the rock the wrong way
+## under a comment saying it was the right one, and nobody looked.
+func _check_the_boulder_rolls_the_right_way() -> void:
+	print("\n-- the boulders' pictures --")
+	var rock := Boulder2D.new()
+	for data: Dictionary in BoulderCatalog.boulders:
+		var id := String(data["id"])
+		rock.kind = id
+		_ok(id == "granite" or (rock.sheet() != Boulder2D.ROLL_SHEET
+				and rock.sheet_tint() == Color.WHITE),
+			"%s has a look of its own" % data["name"])
+		_check_one_boulder_rolls(String(data["name"]), rock.sheet())
+		_ok(UpgradeIcons.of_boulder(id) != null, "and a picture in the shop")
+	rock.kind = "granite"
+	_ok(rock.sheet() == Boulder2D.ROLL_SHEET and rock.sheet_tint() != Color.WHITE,
+		"and going back to Granite is Granite again")
+	rock.free()
+
+
+func _check_one_boulder_rolls(title: String, picture: Texture2D) -> void:
+	var sheet := picture.get_image()
+	_ok(sheet != null and sheet.get_size() == Boulder2D.ROLL_SHEET.get_image().get_size(),
+		"%s's sheet is laid out like Granite's" % title)
+	if sheet.is_compressed():
+		sheet.decompress()
+	var tile := int(Boulder2D.SHEET_TILE)
+	var middle := Vector2(tile, tile) * 0.5
+	var turn := TAU / Boulder2D.SHEET_FRAMES
+	var clockwise := 0.0
+	var counter := 0.0
+	var least := INF
+	var most := 0.0
+	for frame in range(0, Boulder2D.SHEET_FRAMES - 1, 3):
+		for x in range(-70, 71, 4):
+			for y in range(-70, 71, 4):
+				var at := Vector2(x, y)
+				if at.length() > 75.0:
+					continue
+				var now := _sheet_pixel(sheet, frame + 1, middle + at).v
+				# Where this bit of stone was one frame ago. Y points down, so a
+				# positive angle is clockwise.
+				clockwise += absf(now - _sheet_pixel(
+					sheet, frame, middle + at.rotated(-turn)).v)
+				counter += absf(now - _sheet_pixel(
+					sheet, frame, middle + at.rotated(turn)).v)
+		for i in 72:
+			var out := Vector2.from_angle(TAU * i / 72.0)
+			var reach := middle.x - 1.0
+			while reach > 0.0 \
+					and _sheet_pixel(sheet, frame, middle + out * reach).a < 0.5:
+				reach -= 0.5
+			least = minf(least, reach)
+			most = maxf(most, reach)
+	_ok(clockwise < counter * 0.6,
+		"going uphill it turns clockwise (mismatch %.0f, the other way %.0f)"
+			% [clockwise, counter])
+	_ok((most - least) / most < 0.09,
+		"and it is round, give or take %.0f%%" % ((most - least) / most * 100.0))
+
+
+## A picture for everything that is sold, and for every tab.
+func _check_the_icons() -> void:
+	print("\n-- pictures in the shop --")
+	var missing: Array[String] = []
+	for up: Dictionary in UpgradeManager.upgrades:
+		if UpgradeIcons.of(String(up["id"])) == null:
+			missing.append(String(up["id"]))
+	_ok(missing.is_empty(), "every upgrade has a picture (%s)" % ", ".join(missing))
+	_ok(UpgradeIcons.ORDER.size() == UpgradeManager.upgrades.size(),
+		"and there are no pictures left over")
+	var rows := ceilf(UpgradeIcons.ORDER.size() / float(UpgradeIcons.COLUMNS))
+	_ok(UpgradeIcons.SHEET.get_size()
+			== Vector2(UpgradeIcons.COLUMNS, rows) * UpgradeIcons.TILE,
+		"the sheet is the size the code cuts it up by")
+	_ok(UpgradeIcons.BOULDERS.get_size()
+			== Vector2(UpgradeIcons.BOULDER_ORDER.size(), 1.0) * UpgradeIcons.TILE,
+		"and so is the boulders'")
+	var sheet := UpgradeIcons.SHEET.get_image()
+	var empty: Array[String] = []
+	for id: String in UpgradeIcons.ORDER:
+		var region := Rect2i((UpgradeIcons.of(id) as AtlasTexture).region)
+		if sheet.get_region(region).get_used_rect().size.x < 40:
+			empty.append(id)
+	_ok(empty.is_empty(), "no picture is blank (%s)" % ", ".join(empty))
+	_ok(Num.format_mark(350.0) == "350 m" and Num.format_mark(1200.0) == "1,200 m",
+		"heights to reach are written plainly")
+
+
+## The hat is laid on by arithmetic and the head is in a picture, so compare.
+func _check_the_hat_sits_on_his_head() -> void:
+	var sheet := Climber.SHEET.get_image()
+	if sheet.is_compressed():
+		sheet.decompress()
+	var tile := int(Climber.SHEET_TILE.x)
+	var ppm := tile / Climber.SHEET_METRES.x
+	var worst := 0.0
+	for cycle in Climber.CYCLE_COUNT:
+		for step in Climber.CYCLE_FRAMES:
+			var phase := step * TAU / Climber.CYCLE_FRAMES
+			var frame := Outfit.frame_of(cycle, phase)
+			# Straight up through the middle of his head, since a cheering hand
+			# is higher than it is.
+			var head := Outfit.head_at(cycle, phase)
+			var x := frame % Climber.SHEET_COLUMNS * tile \
+				+ roundi((head.x + Climber.SHEET_ORIGIN_X) * ppm)
+			var y := frame / Climber.SHEET_COLUMNS * tile
+			var above := 0
+			while above < tile - 1 and sheet.get_pixel(x, y + above).a < 0.5:
+				above += 1
+			worst = maxf(worst, absf(
+				head.y + Climber.BODY * 0.072 - (tile - above) / ppm))
+	_ok(worst < 0.03, "a hat sits on his head in every frame (%.3f m out at most)" % worst)
+
+
+## Plain words for every level of every upgrade, and never a level that takes
+## Grit and gives nothing because its stat had already hit its limit.
+func _check_every_upgrade_says_and_gives() -> void:
+	print("\n-- what upgrades give --")
+	var silent: Array[String] = []
+	var jargon: Array[String] = []
+	var dead: Array[String] = []
+	var kept := UpgradeManager._levels.duplicate()
+	for nearly_done: bool in [false, true]:
+		for up: Dictionary in UpgradeManager.upgrades:
+			var id := String(up["id"])
+			if nearly_done:
+				# Everything bought except the last level of this one.
+				for other: Dictionary in UpgradeManager.upgrades:
+					UpgradeManager._levels[String(other["id"])] = int(other["max_level"])
+				UpgradeManager._levels[id] = int(up["max_level"]) - 1
+			else:
+				UpgradeManager._levels.clear()
+			UpgradeManager.recompute()
+			var gains := UpgradeManager.next_level_gains(id)
+			if gains.size() != (up["effects"] as Array).size():
+				dead.append(id)
+			for gain: Dictionary in gains:
+				for key: String in ["gives", "short", "means"]:
+					if String(gain.get(key, "")).is_empty():
+						silent.append("%s.%s" % [id, key])
+				var words := (String(gain["gives"]) + String(gain["means"])).to_lower()
+				for bad: String in ["severity", "regrip", "brace", "newton", " rest"]:
+					if words.contains(bad):
+						jargon.append("%s: %s" % [id, bad])
+	UpgradeManager._levels = kept
+	UpgradeManager.recompute()
+	_ok(silent.is_empty(), "every upgrade says what it gives (%s)" % ", ".join(silent))
+	_ok(jargon.is_empty(), "in plain words (%s)" % ", ".join(jargon))
+	_ok(dead.is_empty(), "and its last level still gives something (%s)" % ", ".join(dead))
+
+
+func _check_new_art_and_sound() -> void:
+	print("\n-- sounds and wildlife --")
+	var missing: Array[String] = []
+	for id: String in SoundBank.known_ids() + AudioManager.RECORDED_ONLY:
+		if not AudioManager.stream_for(id) is AudioStreamOggVorbis:
+			missing.append(id)
+	for zone: Dictionary in ZoneManager.zones:
+		var id := "music_" + String(zone["mood"])
+		var music := AudioManager.stream_for(id) as AudioStreamOggVorbis
+		if music == null or not music.loop:
+			missing.append(id)
+	for id: String in ["wind_light", "wind_heavy", "rumble", "birds", "rain", "flag"]:
+		var bed := AudioManager.stream_for(id) as AudioStreamOggVorbis
+		if bed == null or not bed.loop:
+			missing.append(id + " (loop)")
+	_ok(missing.is_empty(), "every sound is a recording (%s)" % ", ".join(missing))
+	_ok(Wildlife.habitat_at(3000.0).is_empty(), "nothing lives in space")
+	_ok(not Wildlife.habitat_at(100.0).is_empty(), "but something does in the forest")
+
+
+func _sheet_pixel(sheet: Image, frame: int, at: Vector2) -> Color:
+	var tile := int(Boulder2D.SHEET_TILE)
+	return sheet.get_pixel(
+		(frame % Boulder2D.SHEET_COLUMNS) * tile + int(at.x),
+		(frame / Boulder2D.SHEET_COLUMNS) * tile + int(at.y)
+	)
+
+
 func _check_camps() -> void:
 	GameState.reset_meta()
 	CampManager.refresh_unlocks()
@@ -1254,8 +1449,8 @@ func _check_camps() -> void:
 		"reaching 800 m opens five camps (%d)" % CampManager.unlocked_count()
 	)
 	_ok(
-		CampManager.selected() == CampManager.highest_unlocked(),
-		"and moves you to the highest (camp %d)" % CampManager.selected()
+		CampManager.selected() == 0,
+		"but climbs still start at the bottom (camp %d)" % CampManager.selected()
 	)
 
 	# Rolling back down must not close a camp you earned.
@@ -1758,6 +1953,35 @@ func _check_cosmetics() -> void:
 		Cosmetics.trail_colour() != dust,
 		"and changes the boulder's trail colour"
 	)
+
+	# And the things he wears.
+	GameState.award_stardust(200)
+	_ok(Cosmetics.hat_picture() < 0 and Cosmetics.cape_colours().is_empty(),
+		"he starts with no hat and no cape")
+	var plain := Cosmetics.outfit_colour()
+	for id: String in ["outfit_red", "hat_crown", "cape_red"]:
+		Cosmetics.buy(id)
+	_ok(Cosmetics.outfit_colour() != plain and Cosmetics.hat_picture() >= 0
+			and Cosmetics.cape_colours().size() == 2,
+		"an outfit, a hat and a cape can be bought and go on")
+	Cosmetics.trying = {"hat": "hat_halo"}
+	var tried := Cosmetics.hat_picture()
+	Cosmetics.trying = {}
+	_ok(tried != Cosmetics.hat_picture() and Cosmetics.is_equipped("hat_crown"),
+		"trying a hat on does not change what he is wearing")
+	var for_sale := 0
+	var bad_pictures: Array[String] = []
+	for item: Dictionary in Cosmetics.items:
+		for_sale += 1 if int(item["cost"]) > 0 else 0
+		if item.has("picture") and int(item["picture"]) >= Outfit.HAT_COUNT:
+			bad_pictures.append(String(item["id"]))
+	_ok(bad_pictures.is_empty() and Outfit.HATS.get_size()
+			== Vector2(Outfit.HAT_COLUMNS, 2.0) * Outfit.HAT_TILE,
+		"every hat has a picture on the sheet")
+	# It asked for ten when there were only ever eight to buy.
+	_ok(int(Achievements.definition("all_cosmetics")["at"]) == for_sale,
+		"owning everything means all %d of them" % for_sale)
+	_check_the_hat_sits_on_his_head()
 
 	# Cosmetics survive a prestige. Taking away gloves somebody spent 28
 	# Stardust on would be indefensible.
@@ -2426,6 +2650,48 @@ func _check_save_roundtrip() -> void:
 	)
 
 
+func _check_hero_powers() -> void:
+	var last := 0.0
+	var odd: Array[String] = []
+	var icons := PowerBar.ICONS.get_size()
+	_ok(icons == PowerBar.ICON_TILE * Vector2(HeroPowers.POWERS.size(), 1.0),
+		"there is an icon for every power")
+	for power: Dictionary in HeroPowers.POWERS:
+		var id := String(power["id"])
+		var sheet := load(PowerCutscene.sheet_path(id)) as Texture2D
+		if sheet == null or sheet.get_size() != PowerCutscene.TILE * Vector2(
+				PowerCutscene.COLUMNS, PowerCutscene.FRAMES / PowerCutscene.COLUMNS):
+			odd.append(id + " pictures")
+		if float(power["unlock"]) <= last:
+			odd.append(id + " order")
+		last = float(power["unlock"])
+		if float(power["hit"]) <= 0.3 or float(power["hit"]) >= 0.9:
+			odd.append(id + " hit")
+		if HeroPowers.gain_of(power, 1.0e6) > HeroPowers.MOST_GAIN:
+			odd.append(id + " gain")
+		for table: Dictionary in [PowerCutscene.WIND_UP, PowerCutscene.LANDS]:
+			for sound: Array in table.get(id, [["missing"]]):
+				if AudioManager.stream_for(String(sound[0])) == null:
+					odd.append("%s sound %s" % [id, sound[0]])
+	_ok(odd.is_empty(), "every hero power is complete (%s)" % ", ".join(odd))
+	for id: String in SoundBank.made_ids():
+		_ok(SoundBank.get_sound(id).get_length() > 0.2, "%s can be heard" % id)
+
+	SaveManager.wipe()
+	GameState.powers_unlocked.assign(["punch", "dash"])
+	GameState.power_cooldowns = {"dash": 31.5}
+	SaveManager.save_game()
+	GameState.powers_unlocked.clear()
+	GameState.power_cooldowns.clear()
+	SaveManager.load_game()
+	_ok(GameState.powers_unlocked.size() == 2
+			and is_equal_approx(GameState.power_cooldown_left("dash"), 31.5),
+		"powers and their cooldowns are saved")
+	SaveManager.wipe()
+	GameState.reset_meta()
+	_ok(GameState.powers_unlocked.is_empty(), "and a new game starts without them")
+
+
 ## The reason the backup exists at all. If this check ever fails, a crash
 ## mid-write costs the player everything.
 func _check_backup_recovery() -> void:
@@ -2591,7 +2857,44 @@ func _check_sprite_sheets() -> void:
 	_check_one_sheet("crystal", StardustCache2D.SHEET, StardustCache2D.SHEET_TILE,
 		StardustCache2D.SHEET_FRAMES, StardustCache2D.SHEET_COLUMNS,
 		StardustCache2D.SHEET_MEAN, StardustCache2D.SHEET_PEAK)
+	_check_the_ground()
 	await _check_baked_pose()
+
+
+## The ground is two pictures that repeat, and every zone has to be dressed.
+func _check_the_ground() -> void:
+	for wall: Array in [["soil", TerrainView.SOIL], ["rock", TerrainView.ROCK]]:
+		var picture := (wall[1] as Texture2D).get_image()
+		if picture.is_compressed():
+			picture.decompress()
+		var size := picture.get_size()
+		_ok(
+			is_equal_approx(float(size.x) / size.y,
+				TerrainView.WALL_METRES.x / TerrainView.WALL_METRES.y),
+			"the %s is the shape the hill stretches it to" % wall[0]
+		)
+		# A seam is a step between the last column and the first that is bigger
+		# than the steps between columns anywhere else.
+		var seam := 0.0
+		var usual := 0.0
+		for y in range(0, size.y, 4):
+			seam += absf(picture.get_pixel(size.x - 1, y).r - picture.get_pixel(0, y).r)
+			usual += absf(picture.get_pixel(size.x / 2, y).r
+				- picture.get_pixel(size.x / 2 - 1, y).r)
+		_ok(seam < usual * 3.0 + 1.0, "and it repeats without a seam (%.2f against %.2f)"
+			% [seam, usual])
+	_ok(
+		TerrainView.FLORA_SHEET.get_size() == TerrainView.FLORA_TILE * Vector2(4.0, 3.0),
+		"the flora sheet is four by three"
+	)
+	for i in ZoneManager.zone_count():
+		var id := String(ZoneManager.zone(i).get("id", ""))
+		var look: Dictionary = GameWorld.GROUND_LOOK.get(id, {})
+		var fits := not look.is_empty()
+		for plant: int in look.get("grows", []):
+			fits = fits and plant >= 0 and plant < TerrainView.FLORA_COUNT \
+				and plant != TerrainView.ICE_MARKER
+		_ok(fits, "%s has ground of its own, and nothing on it looks like ice" % id)
 
 
 ## The climber's hands are PAINTED INTO his sheet.

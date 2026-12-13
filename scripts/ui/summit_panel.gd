@@ -6,7 +6,7 @@ extends CanvasLayer
 ## down to the bottom and starts the next climb as a Legend; staying leaves
 ## him up there with the view.
 
-const SHOW_AFTER := 3.2
+const SHOW_AFTER := 5.4
 
 var _panel: PanelContainer
 var _title: Label
@@ -152,6 +152,9 @@ func _fit() -> void:
 
 func _on_stay() -> void:
 	visible = false
+	var ceremony := get_node_or_null("../Ceremony") as Ceremony
+	if ceremony != null:
+		ceremony.leave_him_to_it()
 
 
 func _on_roll() -> void:

@@ -4,7 +4,7 @@ extends Node
 ##
 ##   godot --headless --path . res://scenes/test/full_playthrough.tscn -- \
 ##       [hours] [metres at which to become a Legend, 0 for never] \
-##       [at most this many times] [hold | smart]
+##       [at most this many times] [hold | smart | -] [nopowers]
 ##
 ## The player it imagines does nothing clever: every ten seconds it buys the
 ## cheapest thing it can afford, and takes the best boulder only if asked to.
@@ -14,6 +14,10 @@ const STEP := 1.0 / 30.0
 
 var _clock: float = 0.0
 var _purchases: int = 0
+## How each climb ended, and how many seconds it took.
+var _ends: Dictionary = {}
+var _climbs: Array[float] = []
+var _began: float = 0.0
 
 
 func _ready() -> void:
@@ -38,6 +42,9 @@ func _ready() -> void:
 	var events := game.get_node("RandomEvents") as RandomEvents
 	events.reseed(4)
 	world.auto_restart = false
+	world.powers.cutscenes = false
+	world.powers.set_process(false)
+	var heroic := not args.has("nopowers")
 	# Everything is stepped from here, at whatever speed it will go.
 	for node: Node in [world, weather, events]:
 		node.set_physics_process(false)
@@ -55,13 +62,19 @@ func _ready() -> void:
 		_clock += STEP
 		steps += 1
 		GameState.total_play_time = _clock
+		world.powers.tick(STEP)
 		if GameState.run_active:
 			if thumb == "smart":
-				# Hold while he is fresh, let go while there is still some left.
-				if world.pusher.stamina_ratio() > 0.8:
+				# Hurry over old ground, and shove when he stalls.
+				if world.pusher.known_ground() > 0.5 or world.boulder.velocity < 0.15:
 					Input.action_press("push")
-				elif world.pusher.stamina_ratio() < 0.3:
+				elif world.boulder.velocity > 0.5:
 					Input.action_release("push")
+			if heroic and world.pusher.known_ground() < 0.5:
+				# On new ground, whatever is ready, the strongest first.
+				for i in range(GameState.powers_unlocked.size() - 1, -1, -1):
+					if world.powers.use(GameState.powers_unlocked[i]):
+						break
 			weather._physics_process(STEP)
 			events._process(STEP)
 			world._physics_process(STEP)
@@ -73,6 +86,11 @@ func _ready() -> void:
 			idle += STEP
 			if idle > world.restart_delay:
 				lost += 1
+				var why := "bar empty" if GameState.ran_dry \
+					else "gave up" if GameState.gave_up else "got away"
+				_ends[why] = int(_ends.get(why, 0)) + 1
+				_climbs.append(_clock - _began)
+				_began = _clock
 				world.begin_run()
 
 		if steps % 300 == 0:
@@ -104,6 +122,11 @@ func _ready() -> void:
 	_say("end")
 	print("lost the boulder %d times; longest with nothing to buy %s, from %s" % [
 		lost, Num.format_duration(worst_wait), Num.format_duration(waited_at)])
+	var lasted := ""
+	for i in range(0, _climbs.size(), 5):
+		lasted += " %d" % roundi(_climbs[i])
+	print("climbs ended: %s; every fifth lasted, in seconds:%s" % [_ends, lasted])
+	print("hero powers won %d, used %d times" % [GameState.powers_unlocked.size(), int(GameState.counter_of("powers_used"))])
 	print("achievements %d / %d, stardust %d" % [
 		Achievements.earned_count(), Achievements.achievements.size(),
 		GameState.lifetime_stardust])

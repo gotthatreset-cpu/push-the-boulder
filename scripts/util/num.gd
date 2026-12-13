@@ -45,6 +45,14 @@ static func format_height(metres: float) -> String:
 	return "%.2f km" % (metres / 1000.0)
 
 
+## A height somebody chose rather than one he has got to: "350 m", "1,200 m".
+static func format_mark(metres: float) -> String:
+	var whole := roundi(metres)
+	if whole < 1000:
+		return "%d m" % whole
+	return "%d,%03d m" % [whole / 1000, whole % 1000]
+
+
 ## "2m 14s" / "1h 03m" / "12s" - used by the stats screen and debug overlay.
 static func format_duration(seconds: float) -> String:
 	var s := int(maxf(seconds, 0.0))

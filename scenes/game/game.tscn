@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://scripts/game2d/game_world.gd" id="1_world"]
 [ext_resource type="PackedScene" path="res://scenes/ui/hud.tscn" id="2_hud"]
@@ -8,6 +8,7 @@
 [ext_resource type="Script" path="res://scripts/world/random_events.gd" id="6_events"]
 [ext_resource type="Script" path="res://scripts/mobile/touch_controls.gd" id="7_touch"]
 [ext_resource type="Script" path="res://scripts/ui/summit_panel.gd" id="8_summit"]
+[ext_resource type="Script" path="res://scripts/ui/ceremony.gd" id="9_ceremony"]
 
 [node name="Game" type="Node2D"]
 
@@ -34,3 +35,6 @@ script = ExtResource("8_summit")
 
 [node name="TouchControls" type="CanvasLayer" parent="."]
 script = ExtResource("7_touch")
+
+[node name="Ceremony" type="CanvasLayer" parent="."]
+script = ExtResource("9_ceremony")

@@ -152,7 +152,7 @@
 			"ground_colour": "#4a4a52",
 			"rail_colour": "#33333a",
 			"fog": { "colour": "#5b606b", "density": 0.018, "sky_affect": 0.8 },
-			"sky": { "top": "#1d2430", "horizon": "#5a616e" },
+			"sky": { "top": "#1d2430", "horizon": "#707a8a" },
 			"light": { "colour": "#c8d2e0", "energy": 0.6 },
 			"grade": { "saturation": 0.75, "contrast": 1.15, "brightness": 0.88 },
 			"hazards": { "rolling_rock": 0.12, "ice": 0.08, "cache": 0.034 },

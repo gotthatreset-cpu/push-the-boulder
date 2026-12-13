@@ -37,8 +37,14 @@ is flat-shaded low-poly — the hill, the mountains, the clouds — and a smooth
 high-poly rock rendered into it looks like a photograph pasted onto a vector
 drawing. Bigger triangles catch the light the way the hill's facets do.
 
-Two scales of displacement: a coarse one for the overall lumpiness and a fine
-one for grain. One scale alone gives either a golf ball or melted wax.
+Two scales of displacement, both slight: it is round to within about 6%. The
+first one was beaten up so hard, to make the turning readable from its outline,
+that it looked like a potato. Darker and paler facets show the turning now
+(`_add_markings`).
+
+It also **rolled backwards** until 2.1. Blender's +Y rotation is clockwise from
+this camera and the script used the negative under a comment saying it was
+clockwise. `validate` measures the direction, and the roundness, off the sheet.
 
 ## The brightness constants, which are not optional
 
@@ -46,13 +52,13 @@ The sheet is rendered **neutral grey** so that one sheet serves every boulder
 type: `BoulderCatalog` gives each a body colour and the engine tints with it.
 
 Tinting multiplies. Granite's body colour is about 0.46, the render's mean is
-0.556, and the first version therefore drew the rock at 0.26 — a black hole
+0.532, and the first version therefore drew the rock at 0.26 — a black hole
 where a stone should be. `boulder_2d.gd` divides that grey back out:
 
 | constant | value | what it is |
 |---|---|---|
-| `SHEET_MEAN` | 0.556 | mean brightness of the sheet's opaque pixels |
-| `SHEET_PEAK` | 0.753 | brightest opaque pixel |
+| `SHEET_MEAN` | 0.532 | mean brightness of the sheet's opaque pixels |
+| `SHEET_PEAK` | 0.773 | brightest opaque pixel |
 
 `SHEET_MEAN` puts the mid-tone where the old flat drawing sat. `SHEET_PEAK`
 caps the gain so a pale boulder cannot clip to white.
@@ -345,4 +351,50 @@ python tools/blender/pack_sheet.py <dir> assets/sprites/helpers.png 8
 python tools/blender/pack_sheet.py <dir> assets/sprites/props.png 5
 ```
 
+`make_props.py -- flora <dir>` (packed 4 wide into `flora.png`) is what grows
+beside the way. Its ice crystals stand only at the ends of real ice.
+
+`make_ground.py -- soil|rock <dir>` models the inside of the mountain: one
+12 x 6 m picture that repeats both ways, saved grey as `ground_soil.png` and
+`ground_rock.png`. `GROUND_LOOK` in `game_world.gd` says which zone gets which,
+and what lies on top. `make_sky.py -- <dir>` renders `earth.png` and
+`moon.png`. The sun, mist, foothills and sea of cloud are drawn by
+`sky_view.gd`; the shadows by `cast_shadows.gd`.
+
 `helper_crew.gd` draws the helpers, `landmarks.gd` the camps and the flag.
+
+## The other four boulders
+
+`make_special_boulders.py -- marble|gold|crystal|meteorite <dir>` renders the
+same 32-frame roll as Granite's, in colour, packed into
+`assets/sprites/boulder_<kind>.png`. `Boulder2D.kind` picks the sheet and loads
+it when that boulder is first pushed. Anything round that is not the one in his
+hands (loose rocks, the menu) is still Granite's grey sheet, tinted.
+Afterwards run `pack_boulder_icons.py` for the shop's small pictures. `validate`
+measures that each rolls the right way and is round to within 9%.
+
+## What he wears
+
+`make_hats.py -- <dir>` (packed 4 wide into `hats.png`, mipmaps on) is one
+picture per hat. `outfit.gd` draws him everywhere he appears: it works out where
+his head and neck are in each frame with the same sums as `pose()` in
+`make_climber.py`, lays the hat on, and draws the cape itself so that it can
+blow about. If the climber is ever re-posed, change `neck_at()` and `head_at()`
+too; `validate` measures them against the sheet. A whole game pays about 220
+Stardust and everything on the Looks page costs 365.
+
+## Pictures in the shop
+
+`make_icons.py -- <dir>` models one thing for each upgrade (`pack_sheet.py`, 8
+wide, into `icons.png`). A new upgrade in `upgrades.json` needs a function
+there and its id in `UpgradeIcons.ORDER`, in the same place; `validate` says so
+if either is forgotten. `icons.png` and the boulder sheets are drawn much
+smaller than they are, so they are imported with `mipmaps/generate=true`.
+
+## Hero powers
+
+`make_powers.py -- punch|dash|web|hammer|giant|beam <dir>` renders sixteen
+pictures of him in costume (packed 4 wide into `assets/powers/<kind>.png`), and
+`-- icons <dir>` the six buttons (packed 6 wide into `icons.png`, which needs
+`mipmaps/generate=true`). The boulder is not in them: `power_cutscene.gd` draws
+whichever one he is really pushing.

@@ -28,8 +28,8 @@ const STAT_NAMES: Array[String] = [
 	"brace_fraction",
 	"stamina_max",
 	"stamina_drain_mult",
-	"stamina_regen_mult",
-	"regain_grip_at",
+	"known_ground_drain_mult",
+	"low_stamina_drain_mult",
 	"second_wind_chance",
 	"slip_resistance",
 	"slip_severity_mult",
@@ -49,13 +49,14 @@ const STAT_NAMES: Array[String] = [
 const STAT_CLAMPS: Dictionary = {
 	# Never all of it: a rock that does not creep back is not a threat.
 	"brace_fraction": Vector2(0.0, 0.92),
-	"regain_grip_at": Vector2(0.05, 1.0),
-	"second_wind_chance": Vector2(0.0, 0.8),
+	"low_stamina_drain_mult": Vector2(0.3, 1.0),
+	"known_ground_drain_mult": Vector2(0.2, 1.0),
+	"second_wind_chance": Vector2(0.0, 0.87),
 	"slip_resistance": Vector2(0.0, 0.9),
-	"slip_severity_mult": Vector2(0.15, 1.0),
+	"slip_severity_mult": Vector2(0.13, 1.0),
 	"slip_danger_mult": Vector2(0.2, 1.0),
 	"stamina_drain_mult": Vector2(0.2, 2.0),
-	"reach": Vector2(0.8, 1.9),
+	"reach": Vector2(0.8, 2.1),
 	"push_walk_speed": Vector2(0.5, 6.0),
 	# Helpers assist; they must never replace you. The ceiling here is well
 	# under the player's own fully-upgraded push, and validate.gd checks that.
@@ -269,7 +270,7 @@ func lock_reason(id: String) -> String:
 	if typeof(unlock) == TYPE_DICTIONARY:
 		var needed := float((unlock as Dictionary).get("best_height", 0.0))
 		if GameState.best_height < needed:
-			return "Reach %s" % Num.format_height(needed)
+			return "Reach %s" % Num.format_mark(needed)
 
 	var req: Variant = up.get("requires")
 	if typeof(req) == TYPE_DICTIONARY:
@@ -359,34 +360,59 @@ func recompute() -> void:
 		EventBus.stats_recomputed.emit()
 
 
-## What `id`'s next level would do, as player-facing lines like
-## "Push force  +5%". Computed by diffing the real stat block, so the preview
-## can never disagree with what buying actually does.
+## What `id`'s next level would do, in plain words: "Pushes 5% harder".
 func preview_next_level(id: String) -> Array[String]:
-	var up := definition(id)
-	if up.is_empty() or is_maxed(id):
-		return []
-
-	var before: Dictionary = {}
-	for stat: String in STAT_NAMES:
-		before[stat] = float(GameState.get(stat))
-
-	_quiet = true
-	_levels[id] = level_of(id) + 1
-	recompute()
-
 	var lines: Array[String] = []
-	for stat: String in STAT_NAMES:
-		var was := float(before[stat])
-		var now := float(GameState.get(stat))
-		if is_equal_approx(was, now):
-			continue
-		lines.append("%s  %s" % [StatInfo.label(stat), StatInfo.describe_delta(stat, was, now)])
-
-	_levels[id] = level_of(id) - 1
-	recompute()
-	_quiet = false
+	for change: Dictionary in next_level_gains(id):
+		lines.append(String(change["gives"]))
 	return lines
+
+
+## The same, one StatInfo.gain() per stat it moves. Computed by diffing the
+## real stat block, so it can never disagree with what buying actually does.
+## Empty when maxed, or when a stat is already as good as it can get.
+func next_level_gains(id: String) -> Array[Dictionary]:
+	if definition(id).is_empty() or is_maxed(id):
+		return []
+	return _gains(id, level_of(id), level_of(id) + 1)
+
+
+## What all the levels bought so far are giving.
+func total_gains(id: String) -> Array[Dictionary]:
+	if definition(id).is_empty() or level_of(id) <= 0:
+		return []
+	return _gains(id, 0, level_of(id))
+
+
+func _gains(id: String, from_level: int, to_level: int) -> Array[Dictionary]:
+	var held := level_of(id)
+	var was_quiet := _quiet
+	_quiet = true
+	var before := _stats_with(id, from_level)
+	var after := _stats_with(id, to_level)
+	_stats_with(id, held)
+	_quiet = was_quiet
+
+	var own_push := StatInfo.own_push(
+		float(before["push_force_mult"]) * GameState.legend_push_mult)
+	var gains: Array[Dictionary] = []
+	# In the upgrade's own order: the first effect is what it is mostly for.
+	for e: Dictionary in definition(id)["effects"]:
+		var stat := String(e["stat"])
+		var was := float(before[stat])
+		var now := float(after[stat])
+		if not is_equal_approx(was, now):
+			gains.append(StatInfo.gain(stat, was, now, own_push))
+	return gains
+
+
+func _stats_with(id: String, level: int) -> Dictionary:
+	_levels[id] = level
+	recompute()
+	var stats: Dictionary = {}
+	for stat: String in STAT_NAMES:
+		stats[stat] = float(GameState.get(stat))
+	return stats
 
 
 ## The pacing audit, as data rather than prose. For each upgrade, the largest

@@ -62,3 +62,12 @@ signal screen_flash_requested(colour: Color, duration: float)
 # --- Zones and hazards (Stage 3) ---
 signal zone_changed(index: int, zone_name: String)
 signal hazard_triggered(hazard_name: String, world_position: Vector2)
+
+# --- Hero powers ---
+signal power_unlocked(id: String)
+## The button was pressed: the cutscene is starting.
+signal power_used(id: String)
+## The cutscene is over and the boulder is on its way.
+signal power_struck(id: String, world_position: Vector2)
+## It has recharged.
+signal power_ready(id: String)

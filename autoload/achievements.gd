@@ -181,6 +181,8 @@ func read_stat(stat: String) -> float:
 			return float(types)
 		"zones_reached":
 			return float(ZoneManager.index_at_height(GameState.best_height) + 1)
+		"powers_won":
+			return float(GameState.powers_unlocked.size())
 		"cosmetics_owned":
 			return float(Cosmetics.owned_count())
 		"achievements_earned":
@@ -199,7 +201,7 @@ func known_stats() -> Array[String]:
 		"lifetime_slips", "lifetime_climbed", "stardust", "lifetime_stardust",
 		"legend_count", "legend_points", "milestones_claimed", "camps_unlocked",
 		"boulders_unlocked", "upgrade_levels", "helper_types", "zones_reached",
-		"cosmetics_owned", "achievements_earned",
+		"cosmetics_owned", "achievements_earned", "powers_won",
 	]
 
 
@@ -209,7 +211,7 @@ func known_counters() -> Array[String]:
 	return [
 		"caches_found", "second_winds", "lightning_survived", "rocks_released",
 		"wind_gusts", "mud_crossed", "ice_crossed", "events_seen", "summits",
-		"rockslides",
+		"rockslides", "powers_used",
 	]
 
 

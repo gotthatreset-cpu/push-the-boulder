@@ -23,6 +23,7 @@
 		{ "id": "economy", "name": "Grit" },
 		{ "id": "endurance", "name": "Endurance" },
 		{ "id": "mountain", "name": "The Mountain" },
+		{ "id": "powers", "name": "Hero Powers" },
 		{ "id": "legend", "name": "Legend" },
 		{ "id": "collection", "name": "Collection" }
 	],
@@ -345,6 +346,60 @@
 		},
 
 		{
+			"id": "first_power",
+			"category": "powers",
+			"name": "Origin Story",
+			"desc": "Win your first hero power, at 25 m.",
+			"stat": "powers_won",
+			"at": 1.0,
+			"reward": { "stardust": 1 }
+		},
+		{
+			"id": "three_powers",
+			"category": "powers",
+			"name": "Getting the Hang of It",
+			"desc": "Win three hero powers.",
+			"stat": "powers_won",
+			"at": 3.0,
+			"reward": { "stardust": 2 }
+		},
+		{
+			"id": "all_powers",
+			"category": "powers",
+			"name": "One-Man Team",
+			"desc": "Win all six hero powers.",
+			"stat": "powers_won",
+			"at": 6.0,
+			"reward": { "stardust": 5 }
+		},
+		{
+			"id": "powers_10",
+			"category": "powers",
+			"name": "Show-Off",
+			"desc": "Use hero powers ten times.",
+			"stat": "powers_used",
+			"at": 10.0,
+			"reward": { "grit": 400 }
+		},
+		{
+			"id": "powers_100",
+			"category": "powers",
+			"name": "Saving the Day",
+			"desc": "Use hero powers a hundred times.",
+			"stat": "powers_used",
+			"at": 100.0,
+			"reward": { "stardust": 3 }
+		},
+		{
+			"id": "powers_500",
+			"category": "powers",
+			"name": "Daily Heroics",
+			"desc": "Use hero powers five hundred times.",
+			"stat": "powers_used",
+			"at": 500.0,
+			"reward": { "stardust": 8 }
+		},
+		{
 			"id": "first_legend",
 			"category": "legend",
 			"name": "Legend",
@@ -421,7 +476,7 @@
 			"name": "Immaculate",
 			"desc": "Own every cosmetic.",
 			"stat": "cosmetics_owned",
-			"at": 10.0,
+			"at": 28.0,
 			"reward": { "stardust": 10 },
 			"hidden": true
 		},

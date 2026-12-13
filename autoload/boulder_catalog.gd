@@ -110,7 +110,7 @@ func lock_reason(id: String) -> String:
 		return ""
 	var unlock: Dictionary = definition(id).get("unlock", {})
 	if unlock.has("best_height"):
-		return "Reach %s" % Num.format_height(float(unlock["best_height"]))
+		return "Reach %s" % Num.format_mark(float(unlock["best_height"]))
 	if unlock.has("legend"):
 		var needed := int(unlock["legend"])
 		return "Become a Legend %s" % ("once" if needed == 1 else "%d times" % needed)
@@ -181,6 +181,7 @@ func apply_to(boulder: Boulder2D) -> void:
 	boulder.radius = float(data["radius"])
 	var body := body_colour(String(data["id"]))
 	boulder.set_colours(body, body.darkened(0.30), body.lightened(0.22))
+	boulder.kind = String(data["id"])
 	boulder.glow = glow_colour(String(data["id"]))
 
 

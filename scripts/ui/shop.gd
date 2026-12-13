@@ -34,6 +34,7 @@ extends CanvasLayer
 ## The two tabs that are not upgrade trees. They share the tab strip and the
 ## scroll area but build their own rows, because a prestige and a boulder are
 ## choices rather than things you buy levels of.
+const TAB_POWERS := "@powers"
 const TAB_LEGEND := "@legend"
 const TAB_BOULDERS := "@boulders"
 const TAB_COSMETICS := "@cosmetics"
@@ -42,7 +43,7 @@ const TAB_STATS := "@stats"
 
 ## Every tab that builds its own rows instead of filtering the upgrade list.
 const SPECIAL_TABS: Array[String] = [
-	TAB_BOULDERS, TAB_COSMETICS, TAB_LEGEND, TAB_ACHIEVEMENTS, TAB_STATS,
+	TAB_POWERS, TAB_BOULDERS, TAB_COSMETICS, TAB_LEGEND, TAB_ACHIEVEMENTS, TAB_STATS,
 ]
 
 const COLOUR_STARDUST := Color(0.80, 0.74, 1.0)
@@ -54,6 +55,9 @@ const COLOUR_TOO_DEAR := Color(0.85, 0.52, 0.45)
 const COLOUR_LOCKED := Color(0.55, 0.55, 0.58)
 const COLOUR_MAXED := Color(0.62, 0.78, 0.95)
 const COLOUR_DIM := Color(0.68, 0.66, 0.63)
+## What an upgrade gives, and what that means.
+const COLOUR_GIVES := Color(0.66, 0.95, 0.62)
+const COLOUR_MEANS := Color(0.88, 0.87, 0.84)
 
 var _dim: ColorRect
 var _panel: PanelContainer
@@ -66,6 +70,9 @@ var _footer: Label
 
 var _current_tree: String = ""
 var _tab_buttons: Dictionary = {}  # tree id -> Button
+var _tab_dots: Dictionary = {}  # tree id -> the dot that says "you can buy here"
+var _dots_wait: float = 0.0
+var _mirror: LookMirror = null
 var _rows: Dictionary = {}  # upgrade id -> Dictionary of controls
 var _shown_grit: float = -1.0
 var _shown_stardust: int = -1
@@ -113,6 +120,14 @@ func _ready() -> void:
 	# The pause menu opens the shop by group rather than by path.
 	add_to_group("shop")
 
+	# Over the list and not in it, so that he is still there to be looked at
+	# with the hats scrolled into view.
+	_mirror = LookMirror.new()
+	_mirror.visible = false
+	var scroll := _rows_box.get_parent()
+	scroll.add_sibling(_mirror)
+	scroll.get_parent().move_child(_mirror, scroll.get_index())
+
 	UiTheme.apply_to(self)
 	_build_tabs()
 	_build_rows()
@@ -148,7 +163,7 @@ func toggle() -> void:
 
 
 func open() -> void:
-	if _open:
+	if _open or GameState.cutscene:
 		return
 	_open = true
 	visible = true
@@ -202,11 +217,27 @@ func _layout_panel() -> void:
 		_title.add_theme_font_size_override("font_size", 23 if portrait else 30)
 	if _grit_label != null:
 		_grit_label.add_theme_font_size_override("font_size", 17 if portrait else 26)
+	_tabs.add_theme_constant_override("h_separation", 5 if portrait else 8)
+	_mirror.custom_minimum_size.y = 200.0 if portrait else 170.0
 	for id: String in _tab_buttons:
-		(_tab_buttons[id] as Button).custom_minimum_size = \
-			Vector2(97.0 if portrait else 132.0, 38.0)
+		var tab := _tab_buttons[id] as Button
+		# Six to a line on an upright phone, all eleven on one line otherwise.
+		tab.custom_minimum_size = Vector2(62.0 if portrait else 112.0, 58.0 if portrait else 64.0)
+		tab.add_theme_font_size_override("font_size", 11 if portrait else 14)
+		tab.add_theme_constant_override("icon_max_width", 28 if portrait else 34)
+		for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+			var box := tab.get_theme_stylebox(state)
+			box.content_margin_left = 1.0 if portrait else 5.0
+			box.content_margin_right = box.content_margin_left
 	for id: String in _rows:
-		(_rows[id]["right"] as Control).custom_minimum_size.x = _side_width(190.0)
+		(_rows[id]["right"] as Control).custom_minimum_size.x = 100.0 if portrait else 170.0
+		(_rows[id]["columns"] as Control).add_theme_constant_override(
+			"separation", 10 if portrait else 16)
+		(_rows[id]["bar"] as Control).custom_minimum_size.x = 110.0 if portrait else 240.0
+		(_rows[id]["plate"] as Control).custom_minimum_size = \
+			Vector2.ONE * (50.0 if portrait else 76.0)
+		# The joke about it is the first thing to go when there is no room.
+		(_rows[id]["desc"] as Control).visible = not portrait
 	Platform.fit(_panel, Vector2(1450.0, 1060.0 if portrait else 716.0))
 	if _open:
 		_rebuild()
@@ -223,6 +254,7 @@ func _build_tabs() -> void:
 	for child: Node in _tabs.get_children():
 		child.queue_free()
 	_tab_buttons.clear()
+	_tab_dots.clear()
 
 	for tree_data: Dictionary in UpgradeManager.trees:
 		_add_tab(
@@ -231,6 +263,7 @@ func _build_tabs() -> void:
 			_tree_colour(tree_data)
 		)
 
+	_add_tab(TAB_POWERS, "Powers", Color(0.95, 0.46, 0.40))
 	_add_tab(TAB_BOULDERS, "Boulder", Color(0.76, 0.74, 0.70))
 	_add_tab(TAB_COSMETICS, "Looks", COLOUR_STARDUST)
 	_add_tab(TAB_LEGEND, "Legend", Color(1.0, 0.86, 0.52))
@@ -246,7 +279,11 @@ func _add_tab(id: String, label: String, accent: Color) -> void:
 	button.text = label
 	button.toggle_mode = true
 	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(132.0, 38.0)
+	button.icon = UpgradeIcons.of_tab(id)
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	button.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	button.add_theme_constant_override("h_separation", 1)
 	button.add_theme_color_override("font_pressed_color", accent)
 	button.add_theme_color_override("font_hover_color", accent)
 	button.pressed.connect(_select_tree.bind(id))
@@ -258,9 +295,45 @@ func _add_tab(id: String, label: String, accent: Color) -> void:
 		var box := UiTheme.theme.get_stylebox(source, "Button").duplicate()
 		box.content_margin_left = 5.0
 		box.content_margin_right = 5.0
+		box.content_margin_top = 4.0
+		box.content_margin_bottom = 3.0
 		button.add_theme_stylebox_override(state, box)
 	_tabs.add_child(button)
+	_tab_dots[id] = _make_dot(button)
 	_tab_buttons[id] = button
+
+
+## The round spot in a tab's corner that says something in there can be bought.
+func _make_dot(button: Button) -> Control:
+	var dot := Panel.new()
+	var box := StyleBoxFlat.new()
+	box.bg_color = COLOUR_GIVES
+	box.border_color = Color(0.06, 0.06, 0.08)
+	box.set_border_width_all(2)
+	box.set_corner_radius_all(6)
+	dot.add_theme_stylebox_override("panel", box)
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dot.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	dot.offset_left = -15.0
+	dot.offset_right = -4.0
+	dot.offset_top = 4.0
+	dot.offset_bottom = 15.0
+	dot.visible = false
+	button.add_child(dot)
+	return dot
+
+
+func _refresh_dots() -> void:
+	for tree_data: Dictionary in UpgradeManager.trees:
+		var tree_id := String(tree_data.get("id", ""))
+		if not _tab_dots.has(tree_id):
+			continue
+		var any := false
+		for up: Dictionary in UpgradeManager.upgrades_in_tree(tree_id):
+			if UpgradeManager.can_buy(String(up["id"])):
+				any = true
+				break
+		(_tab_dots[tree_id] as Control).visible = any
 
 
 func _tree_colour(tree_data: Dictionary) -> Color:
@@ -295,6 +368,9 @@ func _make_row(up: Dictionary, accent: Color) -> Control:
 	columns.add_theme_constant_override("separation", 16)
 	frame.add_child(columns)
 
+	var plate := UpgradeIcons.plate(UpgradeIcons.of(id), accent, 76.0)
+	columns.add_child(plate)
+
 	# --- left: name, description, effect preview ---
 	var left := VBoxContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -316,22 +392,20 @@ func _make_row(up: Dictionary, accent: Color) -> Control:
 	level_label.add_theme_color_override("font_color", COLOUR_DIM)
 	heading.add_child(level_label)
 
-	var desc := Label.new()
-	desc.text = String(up["desc"])
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.add_theme_font_size_override("font_size", 14)
-	desc.add_theme_color_override("font_color", COLOUR_DIM)
-	left.add_child(desc)
+	var bar := _thin_bar(accent)
+	bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	left.add_child(bar)
 
-	var effect := Label.new()
-	effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	effect.add_theme_font_size_override("font_size", 14)
-	effect.add_theme_color_override("font_color", Color(0.72, 0.84, 0.72))
-	left.add_child(effect)
+	# What it gives comes first and brightest. The joke about it comes last.
+	var effect := _row_label(left, 18, COLOUR_GIVES)
+	var means := _row_label(left, 14, COLOUR_MEANS)
+	var measure := _row_label(left, 14, COLOUR_DIM)
+	var desc := _row_label(left, 12, COLOUR_LOCKED)
+	desc.text = String(up["desc"])
 
 	# --- right: cost and the button ---
 	var right := VBoxContainer.new()
-	right.custom_minimum_size = Vector2(_side_width(190.0), 0.0)
+	right.custom_minimum_size = Vector2(_side_width(170.0), 0.0)
 	right.alignment = BoxContainer.ALIGNMENT_CENTER
 	right.add_theme_constant_override("separation", 4)
 	columns.add_child(right)
@@ -350,14 +424,21 @@ func _make_row(up: Dictionary, accent: Color) -> Control:
 	var buy := Button.new()
 	buy.text = "Buy"
 	buy.focus_mode = Control.FOCUS_NONE
-	buy.custom_minimum_size = Vector2(0.0, 34.0)
+	buy.custom_minimum_size = Vector2(0.0, 38.0)
+	_make_inviting(buy, accent)
 	buy.pressed.connect(_on_buy_pressed.bind(id))
 	right.add_child(buy)
 
 	_rows[id] = {
 		"frame": frame,
+		"plate": plate,
+		"columns": columns,
+		"bar": bar,
+		"desc": desc,
 		"level": level_label,
 		"effect": effect,
+		"means": means,
+		"measure": measure,
 		"cost": cost,
 		"eta": eta,
 		"buy": buy,
@@ -365,6 +446,53 @@ func _make_row(up: Dictionary, accent: Color) -> Control:
 		"tree": String(up["tree"]),
 	}
 	return frame
+
+
+## A thin bar for how far along something is, from 0 to 1.
+func _thin_bar(colour: Color) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.max_value = 1.0
+	bar.step = 0.0
+	bar.custom_minimum_size = Vector2(24.0, 6.0)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for part: Array in [["background", Color(1.0, 1.0, 1.0, 0.08)], ["fill", colour]]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = part[1]
+		box.set_corner_radius_all(3)
+		bar.add_theme_stylebox_override(part[0], box)
+	return bar
+
+
+## A button that looks like something to press: filled with its own colour,
+## until it is disabled, when it goes back to being an outline.
+func _make_inviting(button: Button, colour: Color) -> void:
+	for state: Array in [
+		["normal", colour.darkened(0.42)], ["hover", colour.darkened(0.22)],
+		["pressed", colour.darkened(0.58)],
+	]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = state[1]
+		box.border_color = colour.lightened(0.10)
+		box.set_border_width_all(1)
+		box.border_width_bottom = 3
+		box.set_corner_radius_all(6)
+		box.content_margin_left = 8.0
+		box.content_margin_right = 8.0
+		box.content_margin_top = 5.0
+		box.content_margin_bottom = 5.0
+		button.add_theme_stylebox_override(state[0], box)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+
+
+func _row_label(parent: Control, size: int, colour: Color) -> Label:
+	var label := Label.new()
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", colour)
+	parent.add_child(label)
+	return label
 
 
 func _row_style(accent: Color) -> StyleBoxFlat:
@@ -383,6 +511,7 @@ func _row_style(accent: Color) -> StyleBoxFlat:
 # --------------------------------------------------------------------- refresh
 
 func _select_tree(tree_id: String) -> void:
+	_mirror.trying = {}
 	_current_tree = tree_id
 	_rebuild()
 
@@ -401,6 +530,8 @@ func _rebuild() -> void:
 		var button: Button = _tab_buttons[tree_id]
 		button.button_pressed = tree_id == _current_tree
 
+	_refresh_dots()
+	_mirror.visible = _current_tree == TAB_COSMETICS
 	# The special tabs replace the row list entirely rather than filtering it.
 	_clear_panel()
 	if SPECIAL_TABS.has(_current_tree):
@@ -409,6 +540,8 @@ func _rebuild() -> void:
 		match _current_tree:
 			TAB_LEGEND:
 				_build_legend_panel()
+			TAB_POWERS:
+				_build_powers_panel()
 			TAB_BOULDERS:
 				_build_boulder_panel()
 			TAB_COSMETICS:
@@ -460,6 +593,21 @@ func _panel_row(accent: Color) -> VBoxContainer:
 	column.add_theme_constant_override("separation", 4)
 	frame.add_child(column)
 	_rows_box.add_child(frame)
+	return column
+
+
+## The same, with a picture down its left side.
+func _pictured_row(accent: Color, picture: Control) -> VBoxContainer:
+	var column := _panel_row(accent)
+	var frame := column.get_parent()
+	frame.remove_child(column)
+	var beside := HBoxContainer.new()
+	beside.add_theme_constant_override("separation", 14)
+	frame.add_child(beside)
+	picture.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	beside.add_child(picture)
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	beside.add_child(column)
 	return column
 
 
@@ -539,9 +687,10 @@ func _build_legend_panel() -> void:
 		)
 		var button := Button.new()
 		button.text = "Become a Legend  (+%d)" % available
+		_make_inviting(button, accent)
 		button.focus_mode = Control.FOCUS_NONE
 		button.custom_minimum_size = Vector2(0.0, 38.0)
-		button.pressed.connect(_on_prestige_pressed)
+		button.pressed.connect(_on_prestige_pressed.bind(button))
 		offer.add_child(button)
 	else:
 		_panel_label(offer, lock, 15, COLOUR_LOCKED)
@@ -556,7 +705,8 @@ func _build_legend_panel() -> void:
 	_panel_label(camps, "Camps", 19, Color(0.62, 0.78, 0.95))
 	_panel_label(
 		camps,
-		"Pick one to start from it now. A prestige closes all but the bottom.",
+		"Pick one to start from it now. Lose the boulder and it is back to "
+			+ "the bottom. A prestige closes all but the bottom.",
 		14, COLOUR_DIM
 	)
 	for i: int in CampManager.count():
@@ -589,18 +739,87 @@ func _build_legend_panel() -> void:
 			pick.disabled = true
 		else:
 			pick.text = "Start here"
+			_make_inviting(pick, Color(0.62, 0.78, 0.95))
 			pick.pressed.connect(_on_camp_pressed.bind(i))
 		row.add_child(pick)
 
 
-func _on_prestige_pressed() -> void:
+## Asks first. This gives away hours, and it is one tap on a phone.
+func _on_prestige_pressed(button: Button) -> void:
+	if not button.has_meta("asked"):
+		button.set_meta("asked", true)
+		button.text = "Give up the climb? Press again to do it"
+		_make_inviting(button, COLOUR_TOO_DEAR)
+		return
 	if Prestige.become_legend() > 0:
-		_rebuild()
+		# Ceremony has something to show, and the new climb is behind this.
+		close()
 
 
 func _on_camp_pressed(index: int) -> void:
 	if CampManager.select(index):
 		_rebuild()
+
+
+# ------------------------------------------------------------- Powers panel
+
+func _build_powers_panel() -> void:
+	if _title != null:
+		_title.text = "Powers"
+	if _blurb != null:
+		_blurb.text = "Won by climbing high enough, and yours for good. Each is free " \
+			+ "to use, and then has to recharge. The round buttons are above the upgrades."
+
+	for index: int in HeroPowers.POWERS.size():
+		var power: Dictionary = HeroPowers.POWERS[index]
+		var id := String(power["id"])
+		var won := GameState.powers_unlocked.has(id)
+		var accent: Color = power["colour"]
+		var plate := UpgradeIcons.plate(
+			UpgradeIcons.of_power(index), accent if won else COLOUR_LOCKED,
+			62.0 if Platform.is_portrait() else 84.0)
+		if not won:
+			plate.modulate = Color(0.55, 0.55, 0.60)
+		var column := _pictured_row(accent, plate)
+
+		var heading := HBoxContainer.new()
+		heading.add_theme_constant_override("separation", 10)
+		column.add_child(heading)
+		var name_label := Label.new()
+		name_label.text = String(power["name"])
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_label.add_theme_font_size_override("font_size", 19)
+		name_label.add_theme_color_override(
+			"font_color", accent.lightened(0.2) if won else COLOUR_LOCKED)
+		heading.add_child(name_label)
+
+		var state := Label.new()
+		state.add_theme_font_size_override("font_size", 15)
+		var left := GameState.power_cooldown_left(id)
+		if not won:
+			state.text = "Reach %s" % Num.format_mark(float(power["unlock"]))
+			state.add_theme_color_override("font_color", COLOUR_LOCKED)
+		elif left > 0.0:
+			state.text = "Ready in %s" % Num.format_duration(left)
+			state.add_theme_color_override("font_color", COLOUR_TOO_DEAR)
+		else:
+			state.text = "Ready"
+			state.add_theme_color_override("font_color", COLOUR_GIVES)
+		heading.add_child(state)
+
+		_panel_label(
+			column, String(power["blurb"]), 14, COLOUR_MEANS if won else COLOUR_LOCKED)
+		_panel_label(
+			column,
+			"Boulder goes %d m higher    Recharges in %s" % [
+				roundi(HeroPowers.gain_of(
+					power, maxf(GameState.best_height, float(power["unlock"])))),
+				Num.format_duration(float(power["cooldown"]))],
+			14, COLOUR_GIVES if won else COLOUR_LOCKED)
+		if not won:
+			var bar := _thin_bar(accent)
+			bar.value = clampf(GameState.best_height / float(power["unlock"]), 0.0, 1.0)
+			column.add_child(bar)
 
 
 # ------------------------------------------------------------ Boulder panel
@@ -623,7 +842,15 @@ func _build_boulder_panel() -> void:
 		if hex.is_valid_html_color():
 			accent = Color(hex)
 
-		var column := _panel_row(accent)
+		# The Meteorite's own colour is nearly black, and so is the panel.
+		if accent.v < 0.45:
+			accent = Color.from_hsv(accent.h, accent.s * 0.8, 0.62)
+		var picture := UpgradeIcons.image(UpgradeIcons.of_boulder(id))
+		picture.custom_minimum_size = \
+			Vector2.ONE * (64.0 if Platform.is_portrait() else 104.0)
+		if not unlocked:
+			picture.modulate = Color(0.42, 0.42, 0.48)
+		var column := _pictured_row(accent, picture)
 
 		var heading := HBoxContainer.new()
 		heading.add_theme_constant_override("separation", 10)
@@ -650,6 +877,7 @@ func _build_boulder_panel() -> void:
 			pick.disabled = true
 		else:
 			pick.text = "Push this one"
+			_make_inviting(pick, accent)
 			pick.pressed.connect(_on_boulder_pressed.bind(id))
 		heading.add_child(pick)
 
@@ -658,36 +886,44 @@ func _build_boulder_panel() -> void:
 			COLOUR_DIM if unlocked else COLOUR_LOCKED
 		)
 
-		if unlocked:
-			_panel_label(column, _boulder_comparison(data, granite), 14,
-				Color(0.72, 0.84, 0.72))
+		_boulder_comparison(column, data, granite, unlocked)
 
 
 ## Every boulder described as the difference from Granite, since that is the
-## one the player already knows the feel of.
-func _boulder_comparison(data: Dictionary, granite: Dictionary) -> String:
+## one the player already knows the feel of. What each difference does, not what
+## it is called, with the good in green and the price of it in red.
+func _boulder_comparison(
+	column: VBoxContainer, data: Dictionary, granite: Dictionary, unlocked: bool
+) -> void:
 	if granite.is_empty() or String(data["id"]) == "granite":
-		return "%.0f kg    the one you know" % float(data["mass"])
+		_panel_label(
+			column,
+			"%.0f kg. The others are compared with this one." % float(data["mass"]),
+			14, COLOUR_MEANS)
+		return
 
-	var parts: Array[String] = ["%.0f kg" % float(data["mass"])]
-
-	var mass_delta := float(data["mass"]) / float(granite["mass"]) - 1.0
-	if not is_zero_approx(mass_delta):
-		parts.append("%+.0f%% weight" % (mass_delta * 100.0))
-
-	var grit_delta := float(data["grit_mult"]) / float(granite["grit_mult"]) - 1.0
-	if not is_zero_approx(grit_delta):
-		parts.append("%+.0f%% Grit" % (grit_delta * 100.0))
-
-	var friction_delta := float(data["friction"]) / float(granite["friction"]) - 1.0
-	if not is_zero_approx(friction_delta):
-		parts.append("%+.0f%% grip on the slope" % (friction_delta * 100.0))
-
-	var slip_delta := float(data["slip_mult"]) / float(granite["slip_mult"]) - 1.0
-	if not is_zero_approx(slip_delta):
-		parts.append("%+.0f%% slip severity" % (slip_delta * 100.0))
-
-	return "    ".join(parts)
+	var grit := float(data["grit_mult"]) / float(granite["grit_mult"]) - 1.0
+	var weight := float(data["mass"]) / float(granite["mass"]) - 1.0
+	# The rock's own grip divides what gets past him when it rolls back.
+	var creep := float(granite["friction"]) / float(data["friction"]) - 1.0
+	var slip := float(data["slip_mult"]) / float(granite["slip_mult"]) - 1.0
+	for line: Array in [
+		[grit, grit > 0.0, "Pays %.0f%% %s Grit",
+			"more" if grit > 0.0 else "less"],
+		[weight, weight < 0.0,
+			"%.0f%% %s to push" + " (%d kg)" % roundi(float(data["mass"])),
+			"harder" if weight > 0.0 else "easier"],
+		[creep, creep < 0.0, "Rolls back %.0f%% %s",
+			"more" if creep > 0.0 else "less"],
+		[slip, slip < 0.0, "Slips push him back %.0f%% %s",
+			"more" if slip > 0.0 else "less"],
+	]:
+		if is_zero_approx(line[0]):
+			continue
+		var colour := COLOUR_GIVES if line[1] else COLOUR_TOO_DEAR
+		_panel_label(
+			column, String(line[2]) % [absf(line[0]) * 100.0, line[3]], 14,
+			colour if unlocked else colour.lerp(COLOUR_LOCKED, 0.65))
 
 
 func _on_boulder_pressed(id: String) -> void:
@@ -701,9 +937,10 @@ func _build_cosmetics_panel() -> void:
 	if _title != null:
 		_title.text = "Looks"
 	if _blurb != null:
-		_blurb.text = "Bought with Stardust, found in caches hidden along the " \
-			+ "path. None of it makes the climb any easier, and that is the " \
-			+ "point - hunting caches is meant to be optional."
+		_blurb.text = "Bought with Stardust, which is hidden along the path and " \
+			+ "given for deeds. None of it makes the climb any easier. Press a " \
+			+ "picture to see him in it."
+
 
 	for slot: Dictionary in Cosmetics.slots:
 		var slot_id := String(slot["id"])
@@ -719,6 +956,12 @@ func _build_cosmetics_panel() -> void:
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 10)
 			column.add_child(row)
+			var swatch := LookSwatch.make(
+				item, owned, 40.0 if item.has("picture") else 30.0)
+			if slot_id != "trail":
+				swatch.pressed.connect(_mirror.try_on.bind(item))
+				swatch.mouse_entered.connect(_mirror.try_on.bind(item))
+			row.add_child(swatch)
 
 			var label := Label.new()
 			label.text = String(item["name"])
@@ -742,10 +985,12 @@ func _build_cosmetics_panel() -> void:
 				button.disabled = true
 			elif owned:
 				button.text = "Wear"
+				_make_inviting(button, COLOUR_STARDUST)
 				button.pressed.connect(_on_cosmetic_equip.bind(id))
 			else:
 				var cost := Cosmetics.cost_of(id)
 				button.text = "%d Stardust" % cost
+				_make_inviting(button, COLOUR_STARDUST)
 				button.disabled = not Cosmetics.can_buy(id)
 				button.pressed.connect(_on_cosmetic_buy.bind(id))
 			row.add_child(button)
@@ -753,12 +998,14 @@ func _build_cosmetics_panel() -> void:
 
 func _on_cosmetic_buy(id: String) -> void:
 	if Cosmetics.buy(id):
+		_mirror.trying = {}
 		EventBus.screen_flash_requested.emit(Color(0.82, 0.76, 1.0, 0.12), 0.25)
 		_rebuild()
 
 
 func _on_cosmetic_equip(id: String) -> void:
 	if Cosmetics.equip(id):
+		_mirror.trying = {}
 		_rebuild()
 
 
@@ -798,10 +1045,10 @@ func _build_achievements_panel() -> void:
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 10)
 			column.add_child(row)
+			row.add_child(Tick.make(earned))
 
 			var label := Label.new()
-			label.text = "%s  %s     %s" % [
-				"[x]" if earned else "[ ]",
+			label.text = "%s     %s" % [
 				Achievements.display_name(id),
 				Achievements.display_desc(id),
 			]
@@ -850,6 +1097,19 @@ func _build_stats_panel() -> void:
 		["Time played", Num.format_duration(GameState.total_play_time)],
 	])
 
+	var next_power := ""
+	for power: Dictionary in HeroPowers.POWERS:
+		if not GameState.powers_unlocked.has(String(power["id"])):
+			next_power = "%s at %s" % [
+				power["name"], Num.format_mark(float(power["unlock"]))]
+			break
+	_stat_block("Hero powers", Color(0.95, 0.46, 0.40), [
+		["Won", "%d / %d" % [
+			GameState.powers_unlocked.size(), HeroPowers.POWERS.size()]],
+		["Next one", "none left to win" if next_power.is_empty() else next_power],
+		["Times used", Num.format(GameState.counter_of("powers_used"))],
+	])
+
 	_stat_block("Grit", Color(0.98, 0.86, 0.54), [
 		["Grit now", Num.format(GameState.grit)],
 		["Grit earned, ever", Num.format(GameState.lifetime_grit)],
@@ -873,7 +1133,9 @@ func _build_stats_panel() -> void:
 		["Ascents given up", str(GameState.legend_count)],
 		["Legend points", str(GameState.legend_points)],
 		["Camps open", "%d / %d" % [GameState.camps_unlocked, CampManager.count()]],
-		["Helpers working", "%s N" % Num.format(GameState.helper_push_force)],
+		["Helpers push", "%s of your own push" % Num.format_percent(
+			GameState.helper_push_force
+				/ StatInfo.own_push(GameState.total_push_mult()))],
 		["Earning while away", Num.format_rate(GameState.effective_idle_rate())],
 	])
 
@@ -922,18 +1184,20 @@ func _refresh_row(id: String, row: Dictionary) -> void:
 	var max_level := UpgradeManager.max_level_of(id)
 	var level_label: Label = row["level"]
 	level_label.text = "%d / %d" % [level, max_level]
+	(row["bar"] as ProgressBar).value = level / float(maxi(max_level, 1))
 
-	var effect: Label = row["effect"]
 	var lock := UpgradeManager.lock_reason(id)
+	(row["plate"] as Control).modulate = \
+		Color.WHITE if lock.is_empty() else Color(0.45, 0.45, 0.50)
 	var cost: Label = row["cost"]
 	var eta: Label = row["eta"]
 	var buy: Button = row["buy"]
 
 	if not lock.is_empty():
-		# Locked: hide the numbers entirely rather than tease them. The
-		# requirement is the only thing the player can act on.
-		effect.text = "Locked - %s" % lock
-		effect.add_theme_color_override("font_color", COLOUR_LOCKED)
+		# Locked: what it will give, so there is a reason to go and unlock it,
+		# but greyed, with the requirement where the numbers would be.
+		_show_gains(row, UpgradeManager.next_level_gains(id), COLOUR_LOCKED)
+		(row["measure"] as Label).text = "Locked - %s" % lock
 		cost.text = "-"
 		cost.add_theme_color_override("font_color", COLOUR_LOCKED)
 		eta.text = ""
@@ -942,11 +1206,8 @@ func _refresh_row(id: String, row: Dictionary) -> void:
 		buy.tooltip_text = lock
 		return
 
-	effect.add_theme_color_override("font_color", Color(0.72, 0.84, 0.72))
-
 	if UpgradeManager.is_maxed(id):
-		effect.text = "Fully upgraded"
-		effect.add_theme_color_override("font_color", COLOUR_MAXED)
+		_show_gains(row, UpgradeManager.total_gains(id), COLOUR_MAXED, true)
 		cost.text = "MAX"
 		cost.add_theme_color_override("font_color", COLOUR_MAXED)
 		eta.text = ""
@@ -955,8 +1216,7 @@ func _refresh_row(id: String, row: Dictionary) -> void:
 		buy.tooltip_text = ""
 		return
 
-	var lines := UpgradeManager.preview_next_level(id)
-	effect.text = "  ".join(lines) if not lines.is_empty() else ""
+	_show_gains(row, UpgradeManager.next_level_gains(id), COLOUR_GIVES)
 
 	var price := UpgradeManager.cost_of(id)
 	cost.text = "%s Grit" % Num.format(price)
@@ -972,10 +1232,43 @@ func _refresh_row(id: String, row: Dictionary) -> void:
 	var wait := GameState.seconds_to_afford(price)
 	if wait > 0.5:
 		eta.text = "~%s away" % Num.format_duration(wait)
-	elif wait == 0.0:
-		eta.text = "affordable"
 	else:
 		eta.text = ""
+	eta.visible = not eta.text.is_empty()
+
+
+## The three lines that say what an upgrade does: what it gives, what that
+## means on the hill, and the numbers behind it.
+func _show_gains(
+	row: Dictionary, gains: Array[Dictionary], colour: Color, total: bool = false
+) -> void:
+	var gives: Array[String] = []
+	var means: Array[String] = []
+	var measures: Array[String] = []
+	for gain: Dictionary in gains:
+		gives.append(String(gain["gives"]))
+		means.append(String(gain["means"]))
+		measures.append(
+			"%s: %s with it, %s without" % [
+				gain["measure"], gain["after"], gain["before"]]
+			if total else
+			"%s: now %s, then %s" % [gain["measure"], gain["before"], gain["after"]]
+		)
+	if gains.is_empty():
+		gives.append("Nothing more to gain")
+		means.append("Your other upgrades already have this as good as it gets.")
+	elif total:
+		gives[0] = "In all: " + gives[0][0].to_lower() + gives[0].substr(1)
+	var effect := row["effect"] as Label
+	effect.text = "\n".join(gives)
+	effect.add_theme_color_override("font_color", colour)
+	var meaning := row["means"] as Label
+	meaning.text = " ".join(means)
+	meaning.add_theme_color_override(
+		"font_color", COLOUR_LOCKED if colour == COLOUR_LOCKED else COLOUR_MEANS)
+	var measure := row["measure"] as Label
+	measure.text = "\n".join(measures)
+	measure.visible = not measures.is_empty()
 
 
 ## Per-frame pass: only the things that change as Grit ticks up.
@@ -1013,9 +1306,13 @@ func _refresh_grit(force: bool = false) -> void:
 			_grit_label.text = "%s Grit" % Num.format(GameState.grit)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not _open:
 		return
+	_dots_wait -= delta
+	if _dots_wait <= 0.0:
+		_dots_wait = 0.5
+		_refresh_dots()
 	_refresh_grit()
 	_refresh_affordable()
 

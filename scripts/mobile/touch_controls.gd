@@ -97,7 +97,7 @@ func _build() -> void:
 	_hint = Label.new()
 	_hint.name = "Hint"
 	# He pushes on his own. Holding is a harder shove that tires him sooner.
-	_hint.text = "hold to shove harder - let go before he tires"
+	_hint.text = "hold to shove harder - it empties the bar faster"
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint.add_theme_color_override("font_color", UiTheme.TEXT)
@@ -113,6 +113,10 @@ func _make_button(text: String, handler: Callable) -> Button:
 	button.pressed.connect(handler)
 	_buttons.add_child(button)
 	return button
+
+
+func _on_power_bar_changed(_height: float) -> void:
+	_relayout_soon()
 
 
 func _on_safe_area_changed(_area: Rect2i) -> void:
@@ -144,6 +148,11 @@ func _layout() -> void:
 	var bar := get_tree().get_first_node_in_group("upgrade_bar") as UpgradeBar
 	if bar != null:
 		reserved = bar.current_height() + STAMINA_ROW
+	var powers := get_tree().get_first_node_in_group("power_bar") as PowerBar
+	if powers != null:
+		reserved += powers.current_height()
+		if not powers.bar_height_changed.is_connected(_on_power_bar_changed):
+			powers.bar_height_changed.connect(_on_power_bar_changed)
 
 	_pressed_visual.position = Vector2(0.0, view.y * PUSH_AREA_TOP)
 	_pressed_visual.size = Vector2(
@@ -176,7 +185,13 @@ func _layout() -> void:
 	_again_button.position = Vector2(left, bottom - side)
 
 	_hint.size = Vector2(view.x, tap)
-	_hint.position = Vector2(0.0, bottom - side - tap)
+	# Upright, the strip above the buttons is where he and the rock are, so it
+	# goes up into the sky instead - below the notices, which the HUD starts
+	# 156 under the notch and which are at most 90 tall.
+	_hint.position = Vector2(
+		0.0,
+		maxf(view.y * 0.31, float(Platform.inset_top()) + 156.0 + 94.0)
+			if Platform.is_portrait() else bottom - side - tap)
 	_hint.add_theme_font_size_override("font_size", UiTheme.FONT_BODY)
 
 

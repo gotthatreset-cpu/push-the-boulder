@@ -2,14 +2,18 @@
 
     blender --background --python tools/blender/make_props.py -- <kind> <outdir>
 
-<kind> is "walkers" or "props".
+<kind> is "walkers", "props" or "flora".
 
     walkers  sixteen 192 px tiles: the goat's walk in 0-7, a villager's in 8-15.
-             Both face up-hill (right) and lean into a rope.
+             Both face up-hill (right). Neither has any rope: helper_crew.gd
+             draws one rope through all of them, so it cannot come apart.
     props    five 512 x 320 tiles: camp, summit, pulley, arm, rocket.
 
 UNLIKE THE OTHER SHEETS THESE ARE IN COLOUR. Those are grey because one sheet
 serves every zone or every boulder; a goat is the same goat everywhere.
+
+    flora    eleven 192 px tiles: what grows, or freezes, beside the way up.
+             In the order of FLORA below, which terrain_view.gd's GROWS uses.
 
 The camera, lights and crop-at-the-ground rule are make_scatter.py's. The
 metres each tile covers are printed at the end and must match
@@ -122,16 +126,79 @@ def leg(hip, t, reach, length, radius, colour, knee_forward):
     return foot
 
 
+def joint(a, b, first, second, forward):
+    """Where two bones meet between a and b, bent up-hill or down-hill."""
+    a, b = Vector(a), Vector(b)
+    gap = b - a
+    dist = min(gap.length, (first + second) * 0.999)
+    along = (first ** 2 - second ** 2 + dist ** 2) / (2.0 * dist)
+    out = math.sqrt(max(first ** 2 - along ** 2, 0.0))
+    side = Vector((-gap.z, 0.0, gap.x)).normalized()
+    if (side.x > 0) != forward:
+        side = -side
+    return a + gap.normalized() * along + side * out
+
+
+GOAT_REACH = 0.16  # half of what a hoof covers on the ground; GOAT_STRIDE / 4
+
+
+def goat_step(t):
+    """A hoof going round: how far ahead it is, how high, and how far through
+    the swing (0 while it is on the ground)."""
+    t %= 1.0
+    if t < 0.5:
+        return GOAT_REACH * (1.0 - 4.0 * t), 0.0, 0.0
+    s = (t - 0.5) * 2.0
+    return GOAT_REACH * (2.0 * s - 1.0), math.sin(s * math.pi), s
+
+
+def goat_front(x, y, t, colour, horn):
+    """A straight post while it carries him. Lifted, the knee goes FORWARD and
+    the hoof folds up behind it."""
+    ahead, lift, _s = goat_step(t)
+    hoof = Vector((x + ahead, y, 0.045 + lift * 0.10))
+    fore, cannon = 0.25, 0.22
+    # The elbow rides up and down inside the chest so the leg stays straight.
+    rise = math.sqrt((fore + cannon) ** 2 * 0.985 - ahead ** 2)
+    elbow = Vector((x - 0.01, y, 0.045 + rise - lift * 0.015))
+    knee = joint(elbow, hoof, fore, cannon, True)
+    rod((x + 0.04, y, 0.66), elbow, 0.085, colour, 0.055)
+    rod(elbow, knee, 0.050, colour, 0.032)
+    ball(knee, 0.036, colour)
+    rod(knee, hoof, 0.029, colour, 0.024)
+    return hoof, horn
+
+
+def goat_hind(x, y, t, colour, horn):
+    """Three bones: thigh down to a knee that points FORWARD, up against the
+    belly, then back to the hock, then straight down to the hoof."""
+    ahead, lift, s = goat_step(t)
+    hoof = Vector((x - 0.05 + ahead, y, 0.045 + lift * 0.09))
+    # The hock is behind the hoof as it lands and ahead of it as it leaves.
+    if s <= 0.0:
+        lean = -0.22 - 1.4 * ahead
+    else:
+        lean = -0.22 + 0.224 * (1.0 - 2.0 * s) + 0.60 * lift
+    hock = hoof + Vector((math.sin(lean), 0.0, math.cos(lean))) * 0.215
+    hip = Vector((x, y, 0.64))
+    knee = joint(hip, hock, 0.21, 0.24, True)
+    rod(hip, knee, 0.115, colour, 0.062)
+    ball(knee, 0.062, colour)
+    rod(knee, hock, 0.058, colour, 0.032)
+    ball(hock, 0.036, colour)
+    rod(hock, hoof, 0.030, colour, 0.024)
+    return hoof, horn
+
+
 def goat(t):
     coat, dark, horn = "d9d2c3", "8a7f70", "4c4238"
     dip = 0.018 * math.cos(t * math.tau * 2)
     chest = 0.60 + dip
-    for k, (x, y, phase, knees) in enumerate((
-            (0.26, 0.10, 0.0, True), (-0.30, 0.10, 0.5, False),
-            (0.26, -0.10, 0.5, True), (-0.30, -0.10, 0.0, False))):
-        foot = leg((x, y, chest - 0.06), t + phase, 0.16, 0.56, 0.035,
-                   dark if y > 0 else coat, knees)
-        block((foot.x + 0.01, y, foot.z - 0.012), (0.085, 0.06, 0.05), horn)
+    for x, y, phase, limb in (
+            (0.27, 0.10, 0.0, goat_front), (-0.29, 0.10, 0.5, goat_hind),
+            (0.27, -0.10, 0.5, goat_front), (-0.29, -0.10, 0.0, goat_hind)):
+        hoof, colour = limb(x, y, t + phase, dark if y > 0 else coat, horn)
+        block((hoof.x + 0.012, y, hoof.z - 0.020), (0.080, 0.06, 0.05), colour)
     ball((-0.02, 0.0, chest + 0.06), 0.25, coat, (1.65, 0.75, 0.92))
     ball((0.27, 0.0, chest + 0.08), 0.19, coat, (1.0, 0.8, 1.05))
     nod = 0.03 * math.sin(t * math.tau * 2)
@@ -153,12 +220,15 @@ def goat(t):
         rod(head + Vector((-0.06, y * 1.5, 0.02)),
             head + Vector((-0.15, y * 3.2, -0.01)), 0.03, dark, 0.008)
     rod((-0.40, 0, chest + 0.14), (-0.50, 0, chest + 0.25), 0.035, coat, 0.01)
-    # The harness the rope is tied to.
-    for x in (0.13, 0.20):
-        rod((x, 0, chest - 0.17), (x - 0.03, 0, chest + 0.305), 0.012, "a33b2a")
-    wheel((0.16, 0, chest + 0.07), 0.262, 0.03, "a33b2a").scale = (1, 1, 1)
-    PARTS[-1].hide_render = True
-    block((0.12, 0, chest + 0.29), (0.20, 0.22, 0.05), "a33b2a")
+    # The collar the rope is tied to, all the way round him, and its ring.
+    # The ring is at (0.10, 0.90); helper_crew.gd ties the rope there.
+    ring = []
+    for x in (0.07, 0.14):
+        ring += [(x, math.cos(a) * 0.205, chest + 0.06 + math.sin(a) * 0.232)
+                 for a in (k * math.tau / 20 for k in range(20))]
+    sheet_of(ring, [(k, (k + 1) % 20, 20 + (k + 1) % 20, 20 + k)
+                    for k in range(20)], "a33b2a")
+    ball((0.105, 0, chest + 0.30), 0.030, "a33b2a")
 
 
 def villager(t):
@@ -180,7 +250,7 @@ def villager(t):
     wheel_at = head + up * 0.055
     rod(wheel_at, wheel_at + up * 0.02, 0.20, hat, sides=12)
     rod(wheel_at, wheel_at + up * 0.12, 0.11, hat, 0.08, sides=12)
-    # Both hands on a rope over the near shoulder.
+    # Both hands on the rope, which the game lays over his near shoulder.
     hold = neck + Vector((0.20, -0.10, -0.12))
     for y in (0.09, -0.09):
         shoulder = neck + Vector((0.0, y, -0.06))
@@ -189,10 +259,171 @@ def villager(t):
         rod(elbow, hold + Vector((0, y * 0.3, 0)), 0.033, body)
         ball(elbow, 0.036, body)
     ball(hold, 0.05, body)
-    rod(hold + Vector((0.07, 0, -0.10)), hold, 0.018, ROPE)
-    rod(hold, neck + Vector((-0.05, -0.11, 0.03)), 0.018, ROPE)
-    rod(neck + Vector((-0.05, -0.11, 0.03)), neck + Vector((-0.34, -0.08, -0.05)),
-        0.018, ROPE)
+    print("VILLAGER shoulder %.2f %.2f  hold %.2f %.2f"
+          % (neck.x - 0.05, neck.z - bob + 0.03, hold.x, hold.z - bob))
+
+
+# --------------------------------------------------------------------- flora
+
+def stem(x, lean, tall, colour="4f7a34", radius=0.012):
+    top = Vector((x + lean, 0, tall))
+    rod((x, 0, -0.02), top, radius, colour, radius * 0.7, sides=5)
+    return top
+
+
+def blades(rng, count, spread, low, high, colours):
+    for _ in range(count):
+        x, y = rng.uniform(-spread, spread), rng.uniform(-0.12, 0.12)
+        rod((x, y, -0.02), (x + rng.uniform(-0.10, 0.10), y, rng.uniform(low, high)),
+            0.020, rng.choice(colours), 0.002, sides=5)
+
+
+GREENS = ("4f7a34", "628c3c", "3f6a30")
+
+
+def flowers(petal, eye, seed, petals=7):
+    rng = random.Random(seed)
+    blades(rng, 11, 0.36, 0.14, 0.34, GREENS)
+    for k in range(6):
+        top = stem(-0.36 + k * 0.145 + rng.uniform(-0.03, 0.03),
+                   rng.uniform(-0.06, 0.06), rng.uniform(0.30, 0.60))
+        size = rng.uniform(0.036, 0.046)
+        for p in range(petals):
+            a = p * math.tau / petals
+            ball(top + Vector((math.cos(a) * size * 1.35, -0.02,
+                               math.sin(a) * size * 1.25)),
+                 size * 0.80, petal, (1, 0.5, 1), detail=1)
+        ball(top + Vector((0, -0.05, 0)), size * 0.72, eye, (1, 0.6, 1), detail=1)
+
+
+def daisies():
+    flowers("f3efe2", "e6ab2e", 3)
+
+
+def poppies():
+    flowers("d0422e", "2c1c1a", 5, 4)
+
+
+def bells():
+    rng = random.Random(8)
+    blades(rng, 12, 0.34, 0.14, 0.34, GREENS)
+    for k in range(6):
+        x = -0.34 + k * 0.135
+        tall = rng.uniform(0.34, 0.60)
+        stem(x, 0.03, tall)
+        for n in range(4):
+            side = -1 if n % 2 else 1
+            z = tall - 0.015 - n * 0.065
+            at = Vector((x + 0.03 * z / tall + side * 0.035, -0.02, z))
+            rod(at, at + Vector((side * 0.012, 0, -0.06)), 0.016, "6a72c8", 0.034,
+                sides=6)
+
+
+def bush():
+    rng = random.Random(4)
+    for x, z, r in ((-0.22, 0.17, 0.20), (0.20, 0.18, 0.21), (0.0, 0.27, 0.25)):
+        ball((x, 0, z), r, rng.choice(GREENS), (1.1, 0.8, 0.95), detail=2)
+        lump = PARTS[-1]
+        for vertex in lump.data.vertices:
+            vertex.co *= rng.uniform(0.84, 1.14)
+    for _ in range(13):
+        a, r = rng.uniform(0.1, math.pi - 0.1), rng.uniform(0.05, 0.30)
+        ball((math.cos(a) * r * 1.1, -0.23, 0.14 + math.sin(a) * r), 0.024,
+             "b8323a", detail=1)
+
+
+def fern():
+    rng = random.Random(12)
+    for k in range(7):
+        out = (k - 3) / 3.0
+        last = Vector((0, rng.uniform(-0.05, 0.05), 0))
+        tall = rng.uniform(0.50, 0.64) * (1.0 - 0.35 * abs(out))
+        for n in range(1, 8):
+            s = n / 7.0
+            at = Vector((out * 0.50 * s ** 1.15, last.y,
+                         tall * math.sin(s * (1.6 + 0.6 * abs(out)))))
+            rod(last, at, 0.012, "3d5f2c", 0.010, sides=5)
+            along = (at - last).normalized()
+            side = Vector((-along.z, 0, along.x))
+            leaf = 0.13 * (1.0 - s * 0.75)
+            for way in (-1, 1):
+                rod(at, at + side * way * leaf + along * leaf * 0.5, 0.020,
+                    rng.choice(("4c7a37", "5b8a40")), 0.002, sides=4)
+            last = at
+
+
+def mushrooms():
+    rng = random.Random(6)
+    blades(rng, 8, 0.36, 0.10, 0.22, GREENS)
+    for x, tall, r in ((-0.20, 0.24, 0.13), (0.04, 0.37, 0.18), (0.27, 0.17, 0.10)):
+        rod((x, 0, -0.02), (x, 0, tall), r * 0.34, "e6dcc6", r * 0.26)
+        ball((x, 0, tall), r, "b3392c", (1.0, 0.9, 0.62))
+        for a, q in ((-0.5, 0.5), (0.3, 0.25), (0.75, 0.6), (-0.05, 0.75)):
+            ball((x + a * r * 0.85, -r * 0.72 * (1 - q * 0.5), tall + q * r * 0.46),
+                 r * 0.13, "f2ece0", detail=1)
+
+
+def log():
+    rod((-0.42, 0, 0.12), (0.36, 0.06, 0.13), 0.125, "5d4229", 0.11, sides=9)
+    rod((-0.445, 0, 0.12), (-0.42, 0, 0.12), 0.105, "c19a66", sides=9)
+    rod((0.08, 0, 0.18), (0.17, -0.04, 0.37), 0.035, "5d4229", 0.022, sides=6)
+    rng = random.Random(2)
+    for _ in range(9):
+        ball((rng.uniform(-0.34, 0.32), -0.02, 0.235), rng.uniform(0.035, 0.06),
+             "5f8a3a", (1.5, 1.2, 0.5), detail=1)
+    blades(rng, 8, 0.42, 0.10, 0.22, GREENS)
+
+
+def thistle():
+    rng = random.Random(15)
+    for k in range(9):
+        a = math.radians(rng.uniform(28, 152))
+        long = rng.uniform(0.30, 0.54)
+        tip = Vector((math.cos(a) * long, rng.uniform(-0.06, 0.06), math.sin(a) * long))
+        rod((0, 0, 0), tip, 0.015, "7d6a48", 0.008, sides=5)
+        for n in (0.5, 0.75):
+            at = tip * n
+            rod(at, at + Vector((rng.choice((-1, 1)) * 0.09, 0, 0.08)), 0.009,
+                "8d7a55", 0.003, sides=4)
+        ball(tip, 0.034, rng.choice(("a58f5e", "9a6f7c", "b09a68")), detail=1)
+
+
+def drift():
+    rng = random.Random(9)
+    for x, z, r, w in ((-0.20, -0.02, 0.24, 1.35), (0.20, -0.03, 0.22, 1.3),
+                       (0.02, 0.0, 0.27, 1.3)):
+        ball((x, 0, z), r, "eef3f8", (w, 0.8, 0.78), detail=3)
+    for x in (-0.10, 0.13, 0.20):
+        rod((x, 0, 0.12), (x + rng.uniform(-0.05, 0.08), -0.02, rng.uniform(0.32, 0.44)),
+            0.013, "9c9272", 0.002, sides=5)
+
+
+def icicles():
+    rng = random.Random(21)
+    for k in range(8):
+        a = math.radians(38 + k * 15 + rng.uniform(-5, 5))
+        long = rng.uniform(0.26, 0.58) * (0.6 + 0.4 * math.sin(a))
+        way = Vector((math.cos(a), rng.uniform(-0.2, 0.1), math.sin(a)))
+        colour = rng.choice(("9fd3ea", "c4e8f4", "7dbcdc"))
+        rod(-way * 0.05, way * long * 0.72, 0.042, colour, 0.055, sides=6, roughness=0.2)
+        rod(way * long * 0.72, way * long, 0.055, colour, 0.0, sides=6, roughness=0.2)
+
+
+def cushion():
+    """Alpine moss campion: the last thing that grows."""
+    rng = random.Random(30)
+    for x, r in ((-0.18, 0.16), (0.17, 0.18), (0.0, 0.15)):
+        ball((x, 0, 0.0), r, rng.choice(("5d7040", "6b7d48")), (1.25, 0.8, 0.8))
+    for _ in range(20):
+        a = rng.uniform(0.35, math.pi - 0.35)
+        c, r = rng.choice(((-0.18, 0.16), (0.17, 0.18)))
+        ball((c + math.cos(a) * r * 1.15, -0.10, math.sin(a) * r * 0.78), 0.022,
+             rng.choice(("d88aa8", "e9b3c6")), detail=1)
+
+
+FLORA_TILE, FLORA_METRES = (192, 192), 1.2
+FLORA = (daisies, poppies, bells, bush, fern, mushrooms, log, thistle, drift,
+         icicles, cushion)
 
 
 # --------------------------------------------------------------------- props
@@ -330,7 +561,7 @@ def rocket():
 
 def main() -> int:
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    if len(args) < 2 or args[0] not in ("walkers", "props"):
+    if len(args) < 2 or args[0] not in ("walkers", "props", "flora"):
         print(__doc__)
         return 2
     kind, outdir = args[0], args[1]
@@ -338,6 +569,9 @@ def main() -> int:
         tile, width = WALKER_TILE, WALKER_METRES
         jobs = [lambda t=k / 8: goat(t) for k in range(8)]
         jobs += [lambda t=k / 8: villager(t) for k in range(8)]
+    elif kind == "flora":
+        tile, width = FLORA_TILE, FLORA_METRES
+        jobs = list(FLORA)
     else:
         tile, width = PROP_TILE, PROP_METRES
         jobs = [camp, summit, pulley, arm, rocket]

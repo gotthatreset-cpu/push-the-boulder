@@ -145,6 +145,8 @@ func seconds_remaining() -> float:
 # -------------------------------------------------------------------- ticking
 
 func _process(delta: float) -> void:
+	if GameState.cutscene:
+		return
 	if not enabled or not GameState.run_active:
 		return
 

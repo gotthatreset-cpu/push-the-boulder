@@ -21,9 +21,11 @@ context, and EEVEE needs one.
 
 import math
 import os
+import random
 import sys
 
 import bpy  # type: ignore  # provided by Blender, not pip
+from mathutils import Vector, noise  # type: ignore
 
 FRAMES = 32          # one full roll; 32 is smooth at the speeds the rock moves
 TILE = 256           # pixels per frame
@@ -50,11 +52,11 @@ def build_rock() -> "bpy.types.Object":
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=4, radius=1.0)
     rock = bpy.context.active_object
     rock.name = "Boulder"
-    # Not a sphere. Slightly squashed and leaned, so the silhouette is not a
-    # perfect circle and the rotation is readable.
-    rock.scale = (1.0, 0.97, 0.93)
-
-    for name, size, strength in (("coarse", 0.95, 0.40), ("fine", 0.13, 0.055)):
+    # Round, with just enough wobble to be stone and not a ball bearing. It was
+    # squashed and beaten up far harder, to make the turning readable from its
+    # outline - and looked like a potato. The markings in the material do that
+    # job now, so the outline does not have to.
+    for name, size, strength in (("coarse", 0.95, 0.10), ("fine", 0.13, 0.05)):
         texture = bpy.data.textures.new(f"rock_{name}", type="CLOUDS")
         texture.noise_scale = size
         texture.noise_depth = 4
@@ -80,8 +82,28 @@ def build_rock() -> "bpy.types.Object":
     principled.inputs["Roughness"].default_value = 0.86
     _set_if_present(principled, "Specular IOR Level", 0.22)
     _set_if_present(principled, "Metallic", 0.0)
+    _add_markings(rock, material, principled)
     rock.data.materials.append(material)
     return rock
+
+
+def _add_markings(rock, material, principled) -> None:
+    """Darker and paler patches fixed to the stone, so a round one is still
+    seen to roll. One shade per facet: a soft texture over facets looked like
+    clouds on a moon."""
+    mesh = rock.data
+    shades = mesh.color_attributes.new("shade", "FLOAT_COLOR", "CORNER")
+    rng = random.Random(SEED)
+    for polygon in mesh.polygons:
+        patch = noise.noise(polygon.center * 2.1 + Vector((3.1, 1.7, 5.3)))
+        value = 0.50 + (-0.17 if patch < -0.16 else 0.07 if patch > 0.22 else 0.0)
+        value += rng.uniform(-0.035, 0.035)
+        for loop in polygon.loop_indices:
+            shades.data[loop].color = (value, value * 0.98, value * 0.945, 1.0)
+    attribute = material.node_tree.nodes.new("ShaderNodeVertexColor")
+    attribute.layer_name = "shade"
+    material.node_tree.links.new(
+        attribute.outputs["Color"], principled.inputs["Base Color"])
 
 
 def _set_if_present(node, socket_name: str, value) -> None:
@@ -147,11 +169,14 @@ def render_frames(rock, outdir: str, frames: int) -> list:
     paths = []
     for index in range(frames):
         # Rotate about the view axis (Y, since the camera looks down -Y).
-        # Negative so that increasing frame index is a CLOCKWISE roll on
-        # screen, which is the direction the rock travels up the hill.
+        # Positive: Blender's +Y rotation carries the top (+Z) towards +X,
+        # which from this camera is up-to-right, a CLOCKWISE roll - the way
+        # a rock turns going up a hill that climbs to the right. This was
+        # negative, with a comment saying the same thing, and the boulder
+        # rolled backwards. tools/validate.gd measures it.
         # Always a fraction of a FULL turn, even on a short smoke run, so a
         # 2-frame test still shows two genuinely different sides.
-        rock.rotation_euler = (0.0, -index * (2.0 * math.pi / FRAMES), 0.0)
+        rock.rotation_euler = (0.0, index * (2.0 * math.pi / FRAMES), 0.0)
         path = os.path.join(outdir, f"frame_{index:02d}.png")
         bpy.context.scene.render.filepath = path
         bpy.ops.render.render(write_still=True)

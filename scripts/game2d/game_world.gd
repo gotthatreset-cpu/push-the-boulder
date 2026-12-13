@@ -49,7 +49,7 @@ signal run_summary(peak_height: float, grit_earned: float)
 @export var climber_back_off: float = 0.85
 
 @export_group("Flow")
-@export var restart_delay: float = 2.6
+@export var restart_delay: float = 2.2
 @export var auto_restart: bool = true
 
 @export_group("Camera")
@@ -68,15 +68,16 @@ var sky: SkyView
 var weather: WeatherView
 var landmarks: Landmarks
 var crew: HelperCrew
+var wildlife: Wildlife
 var boulder: Boulder2D
 var climber: Climber
 var pusher: Pusher
 var hazards: HazardField
 var camera: Camera2D
 var trail: CPUParticles2D
-
-## Gaining less than this before giving up means the camp is too high for him.
-const TOO_HIGH_A_START := 3.0
+var effects: Effects
+var shadows: CastShadows
+var powers: HeroPowers
 
 ## The rock's height on the hill when this run began.
 ##
@@ -89,6 +90,8 @@ var _run_origin_height: float = 0.0
 var _restarting: bool = false
 var _rolling_away: bool = false
 var _shake: float = 0.0
+## How much of the camera's lag behind a moving boulder is made up.
+const CAMERA_CATCH_UP := 0.72
 var _camera_at: Vector2 = Vector2.ZERO
 
 
@@ -123,6 +126,14 @@ func _ready() -> void:
 	boulder = Boulder2D.new()
 	boulder.name = "Boulder"
 	boulder.setup(slope)
+	shadows = CastShadows.new()
+	shadows.name = "Shadows"
+	add_child(shadows)  # on the ground, under everybody
+	wildlife = Wildlife.new()
+	wildlife.name = "Wildlife"
+	wildlife.setup(slope)
+	wildlife.boulder = boulder
+	add_child(wildlife)  # behind everybody
 	crew = HelperCrew.new()
 	crew.name = "Helpers"
 	crew.setup(slope, boulder)
@@ -133,6 +144,11 @@ func _ready() -> void:
 	climber = Climber.new()
 	climber.name = "Climber"
 	climber.setup(slope)
+	shadows.setup(slope, boulder, climber, crew)
+	effects = Effects.new()
+	effects.name = "Effects"
+	effects.setup(slope, boulder, climber)
+	add_child(effects)  # in front of the rock, behind him
 	add_child(climber)
 
 	hazards = HazardField.new()
@@ -145,6 +161,12 @@ func _ready() -> void:
 	pusher.name = "Pusher"
 	pusher.boulder = boulder
 	add_child(pusher)
+
+	powers = HeroPowers.new()
+	powers.name = "Powers"
+	powers.setup(slope, boulder, pusher)
+	add_child(powers)
+	move_child(powers, boulder.get_index())  # its trail is behind the rock
 
 	# In front of the hill, behind the HUD, which sits on layer 1 and up.
 	var weather_layer := CanvasLayer.new()
@@ -191,7 +213,7 @@ func _exit_tree() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("restart_run"):
+	if event.is_action_pressed("restart_run") and not GameState.cutscene:
 		begin_run()
 
 
@@ -215,6 +237,7 @@ func _on_boulder_changed(_id: String) -> void:
 	var here := GameState.altitude()
 	if GameState.run_active:
 		GameState.resume_altitude = here
+		GameState.resume_stamina = pusher.stamina_ratio()
 	_finish_run()
 	begin_run.call_deferred()
 
@@ -235,6 +258,7 @@ func begin_run() -> void:
 	BoulderCatalog.apply_to(boulder)
 
 	var distance := boulder_start_distance
+	var bar := 1.0
 	if use_camps:
 		# ASK CampManager, do not recompute it. It adds a half-metre lift
 		# over the camp's altitude, because a height -> distance -> height
@@ -244,11 +268,13 @@ func begin_run() -> void:
 		distance = CampManager.selected_distance(slope, boulder_start_distance)
 		# Unless the game was closed, or the rock swapped, part-way up.
 		if GameState.resume_altitude > 0.0:
+			bar = GameState.resume_stamina
 			distance = maxf(
 				slope.distance_at_height(GameState.resume_altitude),
 				boulder_start_distance
 			)
 	GameState.resume_altitude = 0.0
+	GameState.resume_stamina = 1.0
 
 	# Where on the hill this run begins, from the hill's own geometry. Zones
 	# key off it, so it must be the real altitude rather than an assumed zero.
@@ -260,29 +286,35 @@ func begin_run() -> void:
 	boulder.freeze(false)
 	climber.distance = maxf(distance - boulder.radius - climber_back_off, 0.0)
 	climber.slipping = false
-	pusher.reset()
+	climber.cheering = false
+	pusher.reset(bar)
+	powers.reset()
 
 	_camera_at = _camera_target()
 	GameState.start_run()
 
 
 func _physics_process(delta: float) -> void:
-	if GameState.ui_blocking:
+	if GameState.ui_blocking or GameState.cutscene:
 		return
 
-	if GameState.at_summit:
-		_step_at_the_top(delta)
+	if GameState.at_summit or _rolling_away:
+		_step_after_the_run(delta)
 		return
 
 	var wants := Input.is_action_pressed("push") and GameState.run_active
 	# Hands on the rock: braced, unless you have slipped or run out.
 	boulder.braced = GameState.run_active 		and not pusher.is_slipping() and not pusher.is_exhausted()
-	var force := pusher.step(delta, wants)
-	boulder.step(delta, force)
+	if powers.is_carrying():
+		powers.carry(delta)
+	else:
+		boulder.step(delta, pusher.step(delta, wants))
 	hazards.update(boulder)
 
 	# The climber walks behind the rock, always one radius plus a stride back.
 	var wanted := boulder.distance - boulder.radius - climber_back_off
+	# The smoothing trails a fast boulder by metres. Make that up, above a walk.
+	wanted += maxf(boulder.velocity - 2.0, 0.0) / 12.0
 	climber.distance = lerpf(
 		climber.distance, maxf(wanted, 0.0),
 		1.0 - exp(-12.0 * delta)
@@ -306,21 +338,29 @@ func _physics_process(delta: float) -> void:
 		)
 		GameState.tick_stuck(delta, _boulder_world_position())
 
+	# An empty bar is the end of the climb. It does not fill again: the boulder
+	# goes, and he starts from the bottom with a full one.
+	if GameState.run_active and pusher.is_exhausted():
+		GameState.ran_dry = true
+		GameState.end_run(_boulder_world_position())
+
 	_update_trail()
 	_update_camera(delta)
 	_update_sky()
 
 
-## The last few metres, after the run is over: over the crest and to a stop by
-## the flag. And, if asked, all the way back.
-func _step_at_the_top(delta: float) -> void:
+## The run is over. At the top, the last few metres: over the crest and to a
+## stop by the flag. Otherwise, or if asked to, all the way back down.
+func _step_after_the_run(delta: float) -> void:
 	var before := boulder.distance
 	if _rolling_away:
 		boulder.velocity -= (4.0 - absf(boulder.velocity) * 0.25) * delta
 		boulder.distance = maxf(boulder.distance + boulder.velocity * delta, 0.0)
+		if boulder.distance <= 0.0:
+			boulder.velocity = 0.0
 	else:
 		var top := Landmarks.find_crest(slope) + 1.4
-		boulder.velocity = clampf((top - boulder.distance) * 0.8, 0.12, 1.1)
+		boulder.velocity = clampf((top - boulder.distance) * 1.3, 0.35, 2.4)
 		boulder.distance = minf(boulder.distance + boulder.velocity * delta, top)
 		if boulder.distance >= top:
 			boulder.velocity = 0.0
@@ -334,6 +374,9 @@ func _step_at_the_top(delta: float) -> void:
 			1.0 - exp(-12.0 * delta)
 		)
 	climber.effort = 0.6 if boulder.velocity > 0.05 else 0.0
+	# It is standing where it can stay. He has earned it.
+	climber.cheering = GameState.at_summit and not _rolling_away \
+		and is_zero_approx(boulder.velocity)
 	climber.slipping = false
 	climber.rock_centre = slope.point_at_distance(boulder.distance) \
 		+ slope.normal_at(boulder.distance) * boulder.radius
@@ -417,8 +460,12 @@ func _camera_target() -> Vector2:
 
 
 func _update_camera(delta: float) -> void:
+	# Aim ahead by what the smoothing lags behind, or a fast boulder leaves the
+	# frame.
+	var lag := slope.up_hill_at(boulder.distance) * boulder.velocity \
+		/ camera_smoothing * (1.0 if powers.is_carrying() else CAMERA_CATCH_UP)
 	_camera_at = _camera_at.lerp(
-		_camera_target(), 1.0 - exp(-camera_smoothing * delta)
+		_camera_target() + Slope.to_pixels(lag), 1.0 - exp(-camera_smoothing * delta)
 	)
 	var offset := Vector2.ZERO
 	if _shake > 0.0:
@@ -444,6 +491,7 @@ func _update_camera(delta: float) -> void:
 
 	terrain.focus_distance = boulder.distance
 	landmarks.focus_distance = boulder.distance
+	wildlife.focus_distance = boulder.distance
 
 
 func _update_sky() -> void:
@@ -491,10 +539,18 @@ func _apply_zone_palette(index: int) -> void:
 	# game - were a flat coloured slab with nothing on them at all.
 	var bare := id not in ["meadow", "forest"]
 
+	# What is under his feet: the zone's colour is the skin on top, and the
+	# inside of the mountain is soil, rock or ice by how high he is.
+	var look: Dictionary = GROUND_LOOK.get(id, GROUND_LOOK["cliffs"])
+	terrain.set_earth(
+		bool(look["rocky"]), String(look["cover"]),
+		ground.lightened(float(look["lift"])), look["grows"], float(look["share"])
+	)
+	var body := Color.html(String(look["body"]))
 	terrain.set_palette(
-		ground,
-		ground.darkened(0.42),
-		ground.lightened(0.22),
+		body,
+		body.darkened(0.52),
+		ground.lightened(0.22 + float(look["lift"])),
 		ground.lightened(0.10).lerp(Color(0.35, 0.6, 0.2), 0.35),
 		id in ["meadow", "forest"],
 		stone,
@@ -519,11 +575,18 @@ func _apply_zone_palette(index: int) -> void:
 		horizon.lerp(sky_top.darkened(0.35), 0.55),
 		horizon.lerp(sky_top, 0.35)
 	)
-	sky.cloud_colour = Color(horizon.lerp(Color.WHITE, 0.72), 0.9)
-	# Above the clouds there are no ridges left to see, and in space there is
-	# no air to hold a cloud up.
-	sky.ridges_visible = id not in ["clouds", "space"]
+	var stormy := id == "storm"
+	sky.cloud_colour = Color(horizon.lerp(Color.WHITE, 0.06 if stormy else 0.78), 0.94)
+	sky.cloud_share = {"forest": 0.95, "storm": 1.0, "clouds": 0.45}.get(id, 0.7)
+	sky.sun = float(look["sun"])
+	sky.sun_colour = Color.html(String(look["sun_colour"]))
+	sky.woods = ground.lerp(Color(0.16, 0.30, 0.20), 0.5).lerp(horizon, 0.38) \
+		if id in ["meadow", "forest", "cliffs"] else Color.TRANSPARENT
+	sky.cloud_sea = id == "clouds"
+	# In space there is no air to hold a cloud up, and the whole Earth to see.
+	sky.ridges_visible = id != "space"
 	sky.clouds_visible = id != "space"
+	sky.in_space = id == "space"
 	sky.stars_visible = id in ["storm", "clouds", "space"]
 	var falling := zone.get("weather", {}) as Dictionary
 	weather.set_weather(
@@ -531,6 +594,38 @@ func _apply_zone_palette(index: int) -> void:
 		float(falling.get("intensity", 0.0))
 	)
 	sky.queue_redraw()
+
+
+## How each zone is dressed. `body` is the inside of the mountain, `lift` how
+## much paler than the zone's ground colour its skin is, `grows` pictures on
+## the flora sheet (make_props.py's FLORA, in order), `sun` how brightly it
+## shines: not at all in a storm.
+const GROUND_LOOK: Dictionary = {
+	"meadow": {"rocky": false, "cover": "grass", "lift": 0.10, "body": "#7a5c3e",
+		"grows": [0, 0, 1, 1, 2, 2, 3], "share": 0.62,
+		"sun": 1.0, "sun_colour": "#fff1c4"},
+	"forest": {"rocky": false, "cover": "grass", "lift": 0.10, "body": "#5a4532",
+		"grows": [3, 4, 4, 4, 5, 5, 6], "share": 0.62,
+		"sun": 0.35, "sun_colour": "#f1f0d2"},
+	"cliffs": {"rocky": true, "cover": "gravel", "lift": 0.16, "body": "#7b6a59",
+		"grows": [7, 7, 10], "share": 0.30,
+		"sun": 0.9, "sun_colour": "#ffe2ae"},
+	"snowline": {"rocky": true, "cover": "snow", "lift": 0.42, "body": "#737880",
+		"grows": [8, 8, 8, 7], "share": 0.34,
+		"sun": 0.7, "sun_colour": "#fffaf0"},
+	"glacier": {"rocky": true, "cover": "snow", "lift": 0.50, "body": "#6fa9c8",
+		"grows": [8], "share": 0.36,
+		"sun": 0.8, "sun_colour": "#f4fbff"},
+	"storm": {"rocky": true, "cover": "ice", "lift": 0.22, "body": "#4c4d57",
+		"grows": [8], "share": 0.14,
+		"sun": 0.0, "sun_colour": "#ffffff"},
+	"clouds": {"rocky": true, "cover": "gravel", "lift": 0.20, "body": "#8c7a68",
+		"grows": [10], "share": 0.22,
+		"sun": 1.0, "sun_colour": "#ffe3b0"},
+	"space": {"rocky": true, "cover": "gravel", "lift": 0.16, "body": "#5c5049",
+		"grows": [], "share": 0.0,
+		"sun": 1.0, "sun_colour": "#ffffff"},
+}
 
 
 static func _colour(raw: Variant, fallback: Color) -> Color:
@@ -546,11 +641,15 @@ func _on_run_ended(peak_height: float, grit_earned: float) -> void:
 	# emits it itself from end_run() with the rock's position; emitting again
 	# produced two floaters for the same payout.
 	boulder.freeze(true)
-	if GameState.gave_up and peak_height < TOO_HIGH_A_START and use_camps:
-		CampManager.step_down()
 	# At the top there is nothing to go again for. The HUD asks what next.
 	if GameState.at_summit:
 		return
+	# Beaten. The boulder goes back down without him, and so the next climb
+	# starts at the bottom.
+	if use_camps:
+		CampManager.back_to_the_bottom()
+	_rolling_away = true
+	boulder.velocity = minf(boulder.velocity, -0.6)
 	if auto_restart and Settings.auto_restart and not _restarting:
 		_restarting = true
 		_schedule_restart()

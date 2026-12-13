@@ -27,11 +27,16 @@ extends Node2D
 ## Everything is in metres and converted at draw time.
 
 ## Height from heel to the top of the head, in metres.
-@export var body_height: float = 1.78
+@export var body_height: float = BODY
+const BODY := 1.78
 ## The figure's colour, and a darker one for the limbs on the far side.
 ## A stickman is one colour, apart from any gloves he has bought.
-@export var cloth: Color = Color(0.42, 0.38, 0.52)
-@export var cloth_dark: Color = Color(0.30, 0.27, 0.38)
+## Bright enough for the storm and for space, strong enough for the snow. He was
+## a greyer, darker purple and disappeared against the rock up there.
+## This is the Looks page's "Purple", and only the fallback drawing uses it: the
+## sheet is tinted with whichever outfit he has on.
+@export var cloth: Color = Color(0.66, 0.46, 1.0)
+@export var cloth_dark: Color = Color(0.47, 0.32, 0.74)
 
 ## How hard the figure is currently shoving, 0..1. Drives the lean, the stride
 ## and the strain in the arms.
@@ -52,11 +57,16 @@ var rock_centre: Vector2 = Vector2.ZERO
 var rock_radius: float = 0.0
 ## Set while the figure has lost the rock and is standing up.
 var slipping: bool = false
+## He has done it: jumping about with his arms in the air.
+var cheering: bool = false
 
 var _slope: Slope = null
 var _stride: float = 0.0
 var _lean: float = 0.0
 var _breath: float = 0.0
+## The cape: where it is in its ripple, and how far it is blown out.
+var _flutter: float = 0.0
+var _blow: float = 0.0
 var _cycle: int = CYCLE_PUSH
 var _from_cycle: int = CYCLE_PUSH
 var _fade: float = 1.0
@@ -83,7 +93,8 @@ const CYCLE_FRAMES := 16
 const CYCLE_PUSH := 0
 const CYCLE_REST := 1
 const CYCLE_STAND := 2
-const CYCLE_COUNT := 3
+const CYCLE_CHEER := 3
+const CYCLE_COUNT := 4
 ## Metres of world one tile covers, and how far in from its LEFT edge the
 ## figure's origin - the foot on the ground - sits. He is not centred in his
 ## tile because he reaches forward, so the engine is told rather than
@@ -91,13 +102,13 @@ const CYCLE_COUNT := 3
 const SHEET_METRES := Vector2(2.20, 2.20)
 const SHEET_ORIGIN_X := 0.80
 ## Measured by pack_sheet.py. Re-render and these change.
-const SHEET_MEAN := 0.695
-const SHEET_PEAK := 0.796
+const SHEET_MEAN := 0.697
+const SHEET_PEAK := 0.807
 ## The same frames with everything but the hands cut away, tinted with the
 ## Gloves cosmetic and laid over the top.
 const GLOVE_SHEET: Texture2D = preload("res://assets/sprites/climber_gloves.png")
-const GLOVE_MEAN := 0.655
-const GLOVE_PEAK := 0.788
+const GLOVE_MEAN := 0.672
+const GLOVE_PEAK := 0.800
 
 ## What the sheet's baked hand position was derived from: the starter
 ## boulder's radius and GameWorld.climber_back_off. The hands are painted
@@ -139,6 +150,7 @@ const PUSH_EFFORT := 0.35
 ## frame; dissolving across two frames of a walk is invisible, and the snap
 ## is not.
 const CYCLE_FADE := 0.18
+const MAX_STRIDE_SPEED := 6.0
 
 
 func setup(slope: Slope) -> void:
@@ -150,8 +162,12 @@ func step(delta: float, speed: float) -> void:
 	# The stride clock runs on distance covered, not on time, so the legs
 	# never cycle while standing still - the single thing that makes a walk
 	# look like a treadmill.
-	_stride += speed * delta * 2.4
+	# Past a run the legs cannot turn over any faster.
+	_stride += clampf(speed, -MAX_STRIDE_SPEED, MAX_STRIDE_SPEED) * delta * 2.4
 	_breath += delta * (1.6 + effort * 2.2)
+	var rush := clampf(0.12 + absf(speed) * 0.16, 0.0, 1.0)
+	_blow = lerpf(_blow, rush, 1.0 - exp(-3.0 * delta))
+	_flutter = fposmod(_flutter + delta * (2.2 + 9.0 * _blow), TAU)
 	# Lean into the push, and stand up when the rock is gone.
 	var wanted := 0.0 if slipping else effort
 	_lean = lerpf(_lean, wanted, 1.0 - exp(-7.0 * delta))
@@ -166,6 +182,8 @@ func step(delta: float, speed: float) -> void:
 
 
 func _wanted_cycle() -> int:
+	if cheering:
+		return CYCLE_CHEER
 	if slipping:
 		return CYCLE_STAND
 	return CYCLE_PUSH if effort >= PUSH_EFFORT else CYCLE_REST
@@ -178,6 +196,8 @@ func _wanted_cycle() -> int:
 ## clock, which advances with time - an idle that only animates while you are
 ## moving is not an idle, and the rock is gone by the time this one plays.
 func _cycle_phase(cycle: int) -> float:
+	if cycle == CYCLE_CHEER:
+		return _breath * 3.2
 	return _breath if cycle == CYCLE_STAND else _stride
 
 
@@ -224,45 +244,15 @@ func _draw() -> void:
 
 # ------------------------------------------------------------- the sheet
 
-## The rendered stickman, cross-faded between cycles.
+## The rendered stickman, cross-faded between cycles, in what he is wearing.
 ##
 ## No transform work: this node is already standing at the foot point and
-## already rotated square to the hill, so the tile goes straight down in
-## local pixels.
+## already rotated square to the hill, so he goes straight down in local
+## pixels.
 func _draw_sheet() -> void:
-	if _fade < 1.0:
-		_draw_cycle(_from_cycle, 1.0 - _fade)
-	_draw_cycle(_cycle, _fade)
-
-
-func _draw_cycle(cycle: int, alpha: float) -> void:
-	if alpha <= 0.0:
-		return
-	var step := wrapi(
-		roundi(_cycle_phase(cycle) / TAU * CYCLE_FRAMES), 0, CYCLE_FRAMES
-	)
-	var frame := cycle * CYCLE_FRAMES + step
-	var source := Rect2(
-		float(frame % SHEET_COLUMNS) * SHEET_TILE.x,
-		float(frame / SHEET_COLUMNS) * SHEET_TILE.y,
-		SHEET_TILE.x, SHEET_TILE.y
-	)
-	var tint := SpriteTint.for_colour(cloth, SHEET_MEAN, SHEET_PEAK)
-	tint.a *= alpha
-	var ppm := Slope.PIXELS_PER_METRE
-	# The tile's bottom edge is the ground - the Blender camera's frame
-	# starts at z = 0 - so this hangs the tile UP from the origin.
-	var place := Rect2(
-		-SHEET_ORIGIN_X * ppm, -SHEET_METRES.y * ppm,
-		SHEET_METRES.x * ppm, SHEET_METRES.y * ppm
-	)
-	draw_texture_rect_region(SHEET, place, source, tint)
-
-	var worn := Cosmetics.arm_colours()
-	if bool(worn["gloved"]):
-		var glove := SpriteTint.for_colour(worn["glove"], GLOVE_MEAN, GLOVE_PEAK)
-		glove.a *= alpha
-		draw_texture_rect_region(GLOVE_SHEET, place, source, glove)
+	Outfit.paint(
+		self, Slope.PIXELS_PER_METRE, _cycle, _cycle_phase(_cycle), _flutter, _blow,
+		_from_cycle, _cycle_phase(_from_cycle), _fade)
 
 
 # ---------------------------------------------------------- the fallback

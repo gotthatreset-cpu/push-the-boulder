@@ -1,23 +1,12 @@
 class_name SoundBank
 extends RefCounted
-## Every sound in the game, synthesised in code at boot.
+## A synthesised stand-in for every basic sound, made in code at boot.
 ##
-## WHY THERE ARE NO .WAV FILES
-##
-## The brief asks for CC0 audio from Kenney and freesound, and docs/STAGE6.md
-## names the exact packs and the exact filenames to drop in. But a game that
-## will not make a noise until you have downloaded a hundred megabytes of
-## someone else's zip is not finished, so every sound here is generated from
-## noise and sine waves the first time it is asked for.
-##
-## The result is honestly described as placeholder: the footsteps are short
-## filtered noise bursts, the music is slow drones. It is nowhere near what a
-## recorded library gives you. But it is REAL AUDIO - it ducks, it crossfades
-## between zones, it scales with the boulder's speed, and every mix decision in
-## AudioManager is audible and tunable right now rather than after a download.
-##
-## Replacing a sound is one line in AudioManager's table. Nothing here needs to
-## change when you do.
+## The game plays recordings now (assets/audio, see CREDITS.md there), and
+## AudioManager.stream_for() comes here only for one that is missing. These are
+## plainly placeholders - filtered noise for footsteps, slow drones for music -
+## but they are real audio, so a lost or half-replaced file costs the quality of
+## a sound and not the sound.
 ##
 ## TECHNICAL NOTES
 ##
@@ -82,6 +71,16 @@ static func get_sound(id: String) -> AudioStreamWAV:
 			stream = _chime([523.25, 783.99, 1046.5, 1318.5], 1.6)
 		"chime_cache":
 			stream = _chime([1174.7, 1567.98], 0.7)
+		"power_charge":
+			stream = _power(1.15, 70.0, 420.0, 0.25, true)
+		"power_whoosh":
+			stream = _power(0.55, 620.0, 120.0, 0.85, false)
+		"power_boom":
+			stream = _power(1.30, 110.0, 28.0, 0.50, false)
+		"power_beam":
+			stream = _power(1.00, 520.0, 300.0, 0.18, false)
+		"power_web":
+			stream = _power(0.32, 1500.0, 260.0, 0.60, false)
 		"ui_click":
 			stream = _click(0.06, 1800.0)
 		"ui_hover":
@@ -114,8 +113,45 @@ static func known_ids() -> Array[String]:
 	]
 
 
+## Sounds that are MEANT to be made here: nobody has recorded a superhero.
+static func made_ids() -> Array[String]:
+	return [
+		"power_charge", "power_whoosh", "power_boom", "power_beam", "power_web",
+	]
+
+
 static func clear_cache() -> void:
 	_cache.clear()
+
+
+## The sounds of hero powers, which no recording library has a good one of. A
+## buzzing tone that slides from one pitch to another, with a share of noise
+## through a filter that follows it. `swells` builds up to the end; otherwise it
+## hits at once and dies away.
+static func _power(
+	seconds: float, from_hz: float, to_hz: float, noisy: float, swells: bool
+) -> AudioStreamWAV:
+	var frames := int(seconds * MIX_RATE)
+	var samples := PackedFloat32Array()
+	samples.resize(frames)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(from_hz * 13.0 + to_hz)
+	var phase := 0.0
+	var low := 0.0
+	for i: int in frames:
+		var t := float(i) / float(frames)
+		var hz := from_hz * pow(to_hz / from_hz, t)
+		phase += hz / float(MIX_RATE)
+		# A few harmonics, so it has a body on a phone's small speaker.
+		var tone := sin(phase * TAU) + 0.45 * sin(phase * TAU * 2.0 + 0.4) \
+			+ 0.25 * sin(phase * TAU * 3.02)
+		low += _lowpass_alpha(clampf(hz * 6.0, 300.0, 8000.0)) \
+			* (rng.randf_range(-1.0, 1.0) - low)
+		var loud := t * t * (1.0 - smoothstep(0.94, 1.0, t)) if swells \
+			else minf(t * 60.0, 1.0) * exp(-t * 4.2) * (1.0 - smoothstep(0.90, 1.0, t))
+		samples[i] = tanh(
+			(tone * (1.0 - noisy) * 0.9 + low * noisy * 3.2) * loud) * 0.85
+	return _finish(samples, false)
 
 
 # --- the synthesisers ------------------------------------------------------

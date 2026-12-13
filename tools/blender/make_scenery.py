@@ -23,7 +23,7 @@ import make_scatter as base  # noqa: E402
 
 # tile in pixels, width of the frame in metres, number of frames
 KINDS = {
-    "peaks": ((256, 192), 2.4, 8),
+    "peaks": ((512, 384), 2.4, 8),
     "clouds": ((256, 128), 2.2, 8),
     "trees": ((128, 256), 1.1, 8),
     "crystal": ((128, 128), 1.2, 16),
@@ -108,24 +108,45 @@ def peaks(rng, _index):
 
 
 def clouds(rng, _index):
-    """A heap of puffs, biggest in the middle, cropped flat by the frame."""
+    """A heap of puffs melted into one skin: heaped on top, nearly flat
+    underneath, and floating clear of the frame all round. They used to stand
+    on its bottom edge like everything else, and looked sliced off."""
     parts = []
-    count = rng.randint(6, 9)
+    count = rng.randint(8, 12)
+    floor = 0.20
     for k in range(count):
         along = (k + 0.5) / count * 2.0 - 1.0
-        size = (0.36 - 0.17 * abs(along)) * rng.uniform(0.85, 1.15)
+        size = (0.34 - 0.19 * abs(along) ** 1.4) * rng.uniform(0.78, 1.18)
         bpy.ops.mesh.primitive_ico_sphere_add(
-            subdivisions=3, radius=size,
-            location=(along * 0.74, rng.uniform(-0.12, 0.12),
-                      size * rng.uniform(0.25, 0.75)),
+            subdivisions=4, radius=size,
+            location=(along * 0.74, rng.uniform(-0.16, 0.16),
+                      floor + size * rng.uniform(0.30, 0.95)),
         )
-        puff = paint(bpy.context.active_object, "cloud", 0.95, 1.0)
-        displace(puff, 0.22, 0.07)
-        # Smooth, unlike everything else here: facets make it a boulder.
-        for face in puff.data.polygons:
-            face.use_smooth = True
-        parts.append(puff)
-    return parts
+        parts.append(bpy.context.active_object)
+    bpy.ops.object.select_all(action="DESELECT")
+    for part in parts:
+        part.select_set(True)
+    bpy.context.view_layer.objects.active = parts[0]
+    bpy.ops.object.join()
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    cloud = bpy.context.active_object
+    for vertex in cloud.data.vertices:
+        if vertex.co.z < floor:
+            vertex.co.z = floor + (vertex.co.z - floor) * 0.22
+    melt = cloud.modifiers.new(name="melt", type="REMESH")
+    melt.mode, melt.voxel_size = "VOXEL", 0.022
+    soften = cloud.modifiers.new(name="soften", type="SMOOTH")
+    soften.factor, soften.iterations = 0.5, 7
+    displace(cloud, 0.20, 0.05)
+    again = cloud.modifiers.new(name="again", type="SMOOTH")
+    again.factor, again.iterations = 0.5, 3
+    bpy.ops.object.convert(target="MESH")
+    cloud = bpy.context.active_object
+    paint(cloud, "cloud", 0.95, 1.0)
+    # Smooth, unlike everything else here: facets make it a boulder.
+    for face in cloud.data.polygons:
+        face.use_smooth = True
+    return [cloud]
 
 
 def trees(rng, _index):
@@ -227,6 +248,13 @@ def main() -> int:
     base.clear_scene()
     base.build_camera_and_lights(max(width, height), height)
     base.configure_render(outdir, tile)
+    if kind == "clouds":
+        # Light comes up at a cloud from all round it. Without this its
+        # underside is as black as a boulder's.
+        world = bpy.data.worlds.new("air")
+        world.use_nodes = True
+        world.node_tree.nodes["Background"].inputs[0].default_value = (0.34, 0.38, 0.46, 1)
+        bpy.context.scene.world = world
     for index in range(count):
         parts = globals()[kind](random.Random(9100 + index * 37), index)
         bpy.context.scene.render.filepath = os.path.join(

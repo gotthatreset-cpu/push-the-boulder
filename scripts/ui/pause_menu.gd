@@ -94,8 +94,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func open() -> void:
-	if _open or GameState.ui_blocking:
-		return  # the shop has it
+	if _open or GameState.ui_blocking or GameState.cutscene:
+		return  # the shop has it, or a hero does
 	_open = true
 	visible = true
 	_show_menu()

@@ -11,7 +11,7 @@
 		"  add  -> stat += value * level",
 		"  mult -> stat *= pow(value, level)",
 		"A 'mult' below 1.0 is an improvement for stats where lower is better",
-		"(stamina_drain_mult, slip_severity_mult, regain_grip_at).",
+		"(stamina_drain_mult, slip_severity_mult, low_stamina_drain_mult).",
 		"",
 		"requires: {\"upgrade\": id, \"level\": n} - must own n levels of that upgrade.",
 		"unlock:   {\"best_height\": m} - must have reached m metres at least once.",
@@ -41,14 +41,14 @@
 		{
 			"id": "endurance",
 			"name": "Endurance",
-			"blurb": "How long you can keep pushing before your arms give out.",
+			"blurb": "How far one bar takes you. It never refills: when it is empty, the climb starts again from the bottom.",
 			"growth": 1.14,
 			"colour": "#6fae5f"
 		},
 		{
 			"id": "grip",
 			"name": "Grip",
-			"blurb": "Staying in contact. Fewer slips, and less lost ground when you do slip.",
+			"blurb": "Keeping hold. Fewer slips when the bar is low, and less ground lost when you do slip.",
 			"growth": 1.17,
 			"colour": "#4a8fd4"
 		},
@@ -62,7 +62,7 @@
 		{
 			"id": "helpers",
 			"name": "Helpers",
-			"blurb": "You do not have to do this alone. Each helper is visible on the mountain and pushes with you. Offline earnings need your first Legend.",
+			"blurb": "You do not have to do this alone. Each helper pushes with you and never tires. They earn Grit while you are away from your first Legend on.",
 			"growth": 1.18,
 			"colour": "#9d6fc4"
 		}
@@ -82,7 +82,7 @@
 			"id": "str_core",
 			"tree": "strength",
 			"name": "Braced Core",
-			"desc": "A tight core takes the load off your fingers. Push closer to empty before they give.",
+			"desc": "A tight core takes the load off your fingers.",
 			"max_level": 8,
 			"base_cost": 35,
 			"effects": [{ "stat": "slip_danger_mult", "op": "mult", "value": 0.95 }]
@@ -101,7 +101,7 @@
 			"id": "str_topspin",
 			"tree": "strength",
 			"name": "Topspin",
-			"desc": "Lean in high while you rest, and the rock gives back less ground.",
+			"desc": "Lean in high, and the rock gives back less ground.",
 			"max_level": 6,
 			"base_cost": 140,
 			"unlock": { "best_height": 25 },
@@ -179,7 +179,7 @@
 			"max_level": 10,
 			"base_cost": 180000,
 			"requires": { "upgrade": "str_titan", "level": 4 },
-			"unlock": { "best_height": 950 },
+			"unlock": { "best_height": 850 },
 			"effects": [
 				{ "stat": "push_force_mult", "op": "mult", "value": 1.05 },
 				{ "stat": "slip_danger_mult", "op": "mult", "value": 0.98 }
@@ -207,21 +207,21 @@
 		{
 			"id": "end_recover",
 			"tree": "endurance",
-			"name": "Fast Recovery",
-			"desc": "Catch your breath without letting go for as long.",
+			"name": "Second Nature",
+			"desc": "Your feet remember the way, so the rest of you need not.",
 			"max_level": 10,
 			"base_cost": 70,
-			"effects": [{ "stat": "stamina_regen_mult", "op": "add", "value": 0.12 }]
+			"effects": [{ "stat": "known_ground_drain_mult", "op": "mult", "value": 0.95 }]
 		},
 		{
 			"id": "end_grit_teeth",
 			"tree": "endurance",
 			"name": "Grit Your Teeth",
-			"desc": "Get back on the rock sooner after your arms fail.",
+			"desc": "Everyone can push when they are fresh.",
 			"max_level": 6,
 			"base_cost": 160,
 			"unlock": { "best_height": 25 },
-			"effects": [{ "stat": "regain_grip_at", "op": "mult", "value": 0.93 }]
+			"effects": [{ "stat": "low_stamina_drain_mult", "op": "mult", "value": 0.93 }]
 		},
 		{
 			"id": "end_capacity",
@@ -249,7 +249,7 @@
 			"id": "end_second_wind",
 			"tree": "endurance",
 			"name": "Second Wind",
-			"desc": "A chance, once per run, that your arms simply refuse to quit.",
+			"desc": "Now and then, your arms simply refuse to quit.",
 			"max_level": 8,
 			"base_cost": 2600,
 			"unlock": { "best_height": 180 },
@@ -275,7 +275,7 @@
 			"base_cost": 22000,
 			"requires": { "upgrade": "end_recover", "level": 6 },
 			"unlock": { "best_height": 600 },
-			"effects": [{ "stat": "stamina_regen_mult", "op": "add", "value": 0.22 }]
+			"effects": [{ "stat": "known_ground_drain_mult", "op": "mult", "value": 0.93 }]
 		},
 		{
 			"id": "end_tireless",
@@ -285,7 +285,7 @@
 			"max_level": 8,
 			"base_cost": 95000,
 			"requires": { "upgrade": "end_efficiency", "level": 5 },
-			"unlock": { "best_height": 900 },
+			"unlock": { "best_height": 750 },
 			"effects": [{ "stat": "stamina_drain_mult", "op": "mult", "value": 0.94 }]
 		},
 		{
@@ -296,7 +296,7 @@
 			"max_level": 10,
 			"base_cost": 400000,
 			"requires": { "upgrade": "end_tireless", "level": 4 },
-			"unlock": { "best_height": 1800 },
+			"unlock": { "best_height": 1250 },
 			"effects": [
 				{ "stat": "stamina_max", "op": "mult", "value": 1.06 },
 				{ "stat": "second_wind_chance", "op": "add", "value": 0.03 }
@@ -310,13 +310,13 @@
 			"desc": "Dry hands slip less. The cheapest honest upgrade on the mountain.",
 			"max_level": 10,
 			"base_cost": 20,
-			"effects": [{ "stat": "slip_resistance", "op": "add", "value": 0.045 }]
+			"effects": [{ "stat": "slip_resistance", "op": "add", "value": 0.035 }]
 		},
 		{
 			"id": "grip_stance",
 			"tree": "grip",
 			"name": "Wide Stance",
-			"desc": "Lose less ground on the slips you cannot avoid.",
+			"desc": "Feet apart, weight low, eyes on the rock.",
 			"max_level": 8,
 			"base_cost": 50,
 			"effects": [{ "stat": "rollback_limit", "op": "add", "value": 0.35 }]
@@ -325,7 +325,7 @@
 			"id": "grip_reach",
 			"tree": "grip",
 			"name": "Long Reach",
-			"desc": "Stay in contact a little further behind the rock.",
+			"desc": "Nobody ever moved a boulder with their elbows in.",
 			"max_level": 8,
 			"base_cost": 90,
 			"effects": [{ "stat": "reach", "op": "add", "value": 0.028 }]
@@ -349,7 +349,7 @@
 			"base_cost": 500,
 			"requires": { "upgrade": "grip_chalk", "level": 5 },
 			"unlock": { "best_height": 60 },
-			"effects": [{ "stat": "slip_resistance", "op": "add", "value": 0.035 }]
+			"effects": [{ "stat": "slip_resistance", "op": "add", "value": 0.02 }]
 		},
 		{
 			"id": "grip_anchor",
@@ -392,7 +392,7 @@
 			"base_cost": 30000,
 			"requires": { "upgrade": "grip_calluses", "level": 6 },
 			"unlock": { "best_height": 700 },
-			"effects": [{ "stat": "slip_resistance", "op": "add", "value": 0.025 }]
+			"effects": [{ "stat": "slip_resistance", "op": "add", "value": 0.015 }]
 		},
 		{
 			"id": "grip_unshakable",
@@ -402,7 +402,7 @@
 			"max_level": 8,
 			"base_cost": 120000,
 			"requires": { "upgrade": "grip_reflex", "level": 5 },
-			"unlock": { "best_height": 1000 },
+			"unlock": { "best_height": 900 },
 			"effects": [
 				{ "stat": "slip_severity_mult", "op": "mult", "value": 0.9 },
 				{ "stat": "rollback_limit", "op": "add", "value": 0.8 }
@@ -416,9 +416,9 @@
 			"max_level": 10,
 			"base_cost": 600000,
 			"requires": { "upgrade": "grip_vice", "level": 5 },
-			"unlock": { "best_height": 2000 },
+			"unlock": { "best_height": 1400 },
 			"effects": [
-				{ "stat": "slip_resistance", "op": "add", "value": 0.02 },
+				{ "stat": "slip_resistance", "op": "add", "value": 0.008 },
 				{ "stat": "reach", "op": "add", "value": 0.03 }
 			]
 		},
@@ -449,7 +449,7 @@
 			"max_level": 6,
 			"base_cost": 150,
 			"effects": [
-				{ "stat": "slip_resistance", "op": "add", "value": 0.03 },
+				{ "stat": "slip_resistance", "op": "add", "value": 0.018 },
 				{ "stat": "reach", "op": "add", "value": 0.015 }
 			]
 		},
@@ -513,7 +513,7 @@
 			"id": "gear_crampons",
 			"tree": "gear",
 			"name": "Glacier Crampons",
-			"desc": "Ice becomes ground again.",
+			"desc": "Sharp points, and no more small careful steps.",
 			"max_level": 6,
 			"base_cost": 55000,
 			"requires": { "upgrade": "gear_cleats", "level": 4 },
@@ -528,7 +528,7 @@
 			"max_level": 8,
 			"base_cost": 250000,
 			"requires": { "upgrade": "gear_harness", "level": 5 },
-			"unlock": { "best_height": 1050 },
+			"unlock": { "best_height": 950 },
 			"effects": [
 				{ "stat": "push_force_mult", "op": "mult", "value": 1.05 },
 				{ "stat": "push_walk_speed", "op": "add", "value": 0.06 }
@@ -542,7 +542,7 @@
 			"max_level": 10,
 			"base_cost": 900000,
 			"requires": { "upgrade": "gear_exosuit", "level": 4 },
-			"unlock": { "best_height": 2500 },
+			"unlock": { "best_height": 1700 },
 			"effects": [
 				{ "stat": "grit_mult", "op": "mult", "value": 1.07 },
 				{ "stat": "push_walk_speed", "op": "add", "value": 0.08 }
@@ -581,7 +581,7 @@
 			"id": "help_pulley",
 			"tree": "helpers",
 			"name": "Pulley System",
-			"desc": "Rope, winch and a great deal of shouting. The first thing that works while you rest.",
+			"desc": "Rope, winch and a great deal of shouting.",
 			"helper": "pulley",
 			"max_level": 10,
 			"base_cost": 9000,
@@ -601,7 +601,7 @@
 			"max_level": 10,
 			"base_cost": 90000,
 			"requires": { "upgrade": "help_pulley", "level": 5 },
-			"unlock": { "best_height": 1000 },
+			"unlock": { "best_height": 850 },
 			"effects": [
 				{ "stat": "helper_push_force", "op": "add", "value": 420.0 },
 				{ "stat": "idle_grit_rate", "op": "add", "value": 36 }
@@ -616,7 +616,7 @@
 			"max_level": 8,
 			"base_cost": 1200000,
 			"requires": { "upgrade": "help_arm", "level": 5 },
-			"unlock": { "best_height": 2200 },
+			"unlock": { "best_height": 1500 },
 			"effects": [
 				{ "stat": "helper_push_force", "op": "add", "value": 600.0 },
 				{ "stat": "idle_grit_rate", "op": "add", "value": 120 }

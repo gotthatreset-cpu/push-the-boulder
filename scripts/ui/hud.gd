@@ -51,6 +51,7 @@ var _shown_to_next_zone: int = -999999
 
 var _toasts: VBoxContainer
 var _upgrade_bar: UpgradeBar
+var _power_bar: PowerBar
 ## Controls pinned to the bottom, with the offsets they had before the
 ## upgrade row pushed them up.
 var _bottom_pinned: Array[Dictionary] = []
@@ -99,6 +100,10 @@ func _ready() -> void:
 				"node": node, "top": node.offset_top, "bottom": node.offset_bottom,
 			})
 	add_child(_upgrade_bar)
+	_power_bar = PowerBar.new()
+	add_child(_power_bar)
+	_power_bar.bar_height_changed.connect(func(_h: float) -> void:
+		_on_bar_height_changed(_upgrade_bar.current_height()))
 	get_viewport().size_changed.connect(_layout_top)
 	Platform.safe_area_changed.connect(_on_safe_area_changed)
 	_layout_top()
@@ -129,11 +134,11 @@ func _ready() -> void:
 	EventBus.cache_found.connect(_on_cache_found)
 	EventBus.stardust_awarded.connect(_on_stardust_awarded)
 	EventBus.random_event_started.connect(_on_random_event)
-	EventBus.summit_reached.connect(_on_summit)
 	EventBus.became_legend.connect(_on_became_legend)
 	EventBus.offline_earnings.connect(_on_offline_earnings)
 	EventBus.camp_unlocked.connect(_on_camp_unlocked)
 	EventBus.boulder_unlocked.connect(_on_boulder_unlocked)
+	EventBus.power_unlocked.connect(_on_power_unlocked)
 
 	_refresh_grit(true)
 	_refresh_best()
@@ -183,8 +188,11 @@ func _layout_top() -> void:
 		_hint.visible = not Platform.touch
 
 
-## Keep whatever is pinned to the bottom clear of the upgrade row.
+## Keep whatever is pinned to the bottom clear of the upgrade row, and of the
+## round hero buttons on top of it once there are any.
 func _on_bar_height_changed(height: float) -> void:
+	_power_bar.set_lift(height)
+	height += _power_bar.current_height()
 	for entry: Dictionary in _bottom_pinned:
 		var node := entry["node"] as Control
 		if is_instance_valid(node):
@@ -317,9 +325,9 @@ func _on_run_started() -> void:
 	if GameState.total_runs == 1:
 		_toast(
 			"He climbs on his own",
-			"Hold to shove harder, and let go before he tires. Spend Grit on the cards below."
+			"One bar, one climb. Spend Grit on the cards below and the next one goes higher."
 				if Platform.touch else
-			"Hold Space to shove harder, and let go before he tires. Spend Grit with Tab.",
+			"One bar, one climb. Spend Grit with Tab and the next one goes higher.",
 			UiTheme.ACCENT
 		)
 	if _run_end == null:
@@ -341,7 +349,8 @@ func _on_run_ended(peak_height: float, grit_earned: float) -> void:
 	if _run_end == null or GameState.at_summit:
 		return
 	if _run_end_title != null:
-		_run_end_title.text = "He can't get it any higher" if GameState.gave_up \
+		_run_end_title.text = "He has nothing left" if GameState.ran_dry \
+			else "He can't get it any higher" if GameState.gave_up \
 			else "The boulder got away"
 	if _run_end_detail != null:
 		_run_end_detail.text = "Reached %s   ·   +%s Grit" % [
@@ -350,12 +359,9 @@ func _on_run_ended(peak_height: float, grit_earned: float) -> void:
 		]
 	var again := get_node_or_null("RunEnd/Box/Hint") as Label
 	if again != null:
-		if not GameState.gave_up:
-			again.text = "Going again from camp"
-		elif peak_height < GameWorld.TOO_HIGH_A_START and CampManager.selected() > 0:
-			again.text = "Trying from a camp further down"
-		else:
-			again.text = "More Strength would get it past here"
+		again.text = "Back to the bottom. Spend your Grit and go higher." if GameState.ran_dry \
+			else "Back to the bottom. More Strength will get it further." \
+			if GameState.gave_up else "Back to the bottom"
 	_run_end.visible = true
 	_run_end.scale = Vector2(0.94, 0.94)
 	_run_end.pivot_offset = _run_end.size * 0.5
@@ -551,22 +557,14 @@ func _on_random_event(_id: String, display: String, description: String) -> void
 	_toast(display, description, Color(0.66, 0.82, 0.95))
 
 
-func _on_summit(altitude: float) -> void:
-	_toast(
-		"THE SUMMIT",
-		"%s. You pushed a boulder to the top of the mountain."
-			% Num.format_height(altitude),
-		Color(1.0, 0.96, 0.78)
-	)
-
-
-func _on_became_legend(legend_count: int, points_earned: int) -> void:
-	_toast(
-		"Legend",
-		"Ascent %d given up for %d Legend point%s."
-			% [legend_count, points_earned, "" if points_earned == 1 else "s"],
-		Color(1.0, 0.86, 0.52)
-	)
+## Ceremony says it, and louder. What is waiting in the queue is about the climb
+## that has just been given up - camps that are shut again, mostly.
+func _on_became_legend(_legend_count: int, _points_earned: int) -> void:
+	_toast_queue.clear()
+	if _toasts != null:
+		for shown: Node in _toasts.get_children():
+			(shown as CanvasItem).visible = false
+	_refresh_best()
 
 
 func _on_offline_earnings(grit: float, seconds_away: int, capped: bool) -> void:
@@ -579,13 +577,24 @@ func _on_offline_earnings(grit: float, seconds_away: int, capped: bool) -> void:
 
 
 func _on_camp_unlocked(_index: int, camp_name: String) -> void:
-	_toast("%s opened" % camp_name, "Runs can begin here now.",
+	_toast("%s opened" % camp_name, "You can choose to start here, on the Legend tab.",
 		Color(0.62, 0.78, 0.95))
 
 
 func _on_boulder_unlocked(_id: String, display_name: String) -> void:
 	_toast("%s unlocked" % display_name, "Choose it on the Boulder tab.",
 		Color(0.84, 0.80, 0.74))
+
+
+func _on_power_unlocked(id: String) -> void:
+	var power := HeroPowers.find(id)
+	_toast(
+		"New hero power: %s" % power["name"],
+		"%s %s" % [power["blurb"], "Tap its round button." if Platform.touch
+			else "Click its round button, or press %d." % (
+				HeroPowers.POWERS.find(power) + 1)],
+		(power["colour"] as Color).lightened(0.25)
+	)
 
 
 # --- presentation helpers --------------------------------------------------
@@ -650,6 +659,13 @@ func _add_floater(text: String, at: Vector2) -> void:
 	label.add_theme_color_override("font_color", Color(1.0, 0.93, 0.70))
 	label.add_theme_color_override("font_outline_color", Color(0.05, 0.04, 0.03))
 	label.add_theme_constant_override("outline_size", 5)
+	# Two at once - a payout and a milestone - go one above the other.
+	for other: Node in _floaters.get_children():
+		var there := other as Label
+		if there != null and there.modulate.a > 0.5 \
+				and absf(there.position.x + 70.0 - at.x) < 130.0 \
+				and absf(there.position.y - at.y) < 34.0:
+			at.y = there.position.y - 36.0
 	label.position = at - Vector2(70.0, 0.0)
 	label.custom_minimum_size = Vector2(140.0, 0.0)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE

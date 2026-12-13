@@ -9,112 +9,53 @@
 		"hidden caches, so if cosmetics carried power the caches would become",
 		"mandatory - and hunting them is meant to be optional.",
 		"",
-		"slot    'gloves' changes the hands you spend the whole game looking at;",
-		"        'trail' changes the dust the boulder throws up.",
+		"slot    'outfit' is the colour of all of him, 'hat' a picture on his head,",
+		"        'cape' hangs from his neck, 'gloves' changes his hands, and",
+		"        'trail' is the dust the boulder throws up.",
+		"picture which hat on assets/sprites/hats.png, counting from 0.",
 		"cost    in Stardust. The free default in each slot costs 0 and is owned",
 		"        from the start."
 	],
-
 	"slots": [
-		{
-			"id": "gloves",
-			"name": "Gloves",
-			"blurb": "What the climber wears to get hold of the thing."
-		},
-		{
-			"id": "trail",
-			"name": "Trail",
-			"blurb": "What the boulder leaves behind it."
-		}
+		{"id": "outfit", "name": "Outfit", "blurb": "What colour he is, from head to foot."},
+		{"id": "hat", "name": "Hat", "blurb": "The mountain is not impressed by hats. Wear one anyway."},
+		{"id": "cape", "name": "Cape", "blurb": "It flies out behind him the faster he goes."},
+		{"id": "gloves", "name": "Gloves", "blurb": "What the climber wears to get hold of the thing."},
+		{"id": "trail", "name": "Trail", "blurb": "What the boulder leaves behind it."}
 	],
-
 	"items": [
-		{
-			"id": "gloves_bare",
-			"slot": "gloves",
-			"name": "Bare Hands",
-			"desc": "How you started. Calluses included at no extra charge.",
-			"cost": 0,
-			"skin": "#c79070",
-			"glove": ""
-		},
-		{
-			"id": "gloves_leather",
-			"slot": "gloves",
-			"name": "Worn Leather",
-			"desc": "Honest gloves, gone soft and dark at the palms.",
-			"cost": 3,
-			"skin": "#c79070",
-			"glove": "#5a3c22"
-		},
-		{
-			"id": "gloves_wool",
-			"slot": "gloves",
-			"name": "Wool Mitts",
-			"desc": "Somebody in the Forest knitted these for you. Nobody knows who.",
-			"cost": 5,
-			"skin": "#c79070",
-			"glove": "#8d7a52"
-		},
-		{
-			"id": "gloves_climbing",
-			"slot": "gloves",
-			"name": "Climbing Gloves",
-			"desc": "Reinforced, tacky, and faintly smug about it.",
-			"cost": 9,
-			"skin": "#c79070",
-			"glove": "#2c3d4e"
-		},
-		{
-			"id": "gloves_gilded",
-			"slot": "gloves",
-			"name": "Gilded",
-			"desc": "Entirely impractical. That is the whole idea.",
-			"cost": 18,
-			"skin": "#d8a97e",
-			"glove": "#c9a227"
-		},
-		{
-			"id": "gloves_void",
-			"slot": "gloves",
-			"name": "Vacuum Weave",
-			"desc": "Rated for somewhere with no air and no sympathy.",
-			"cost": 28,
-			"skin": "#b9b4c4",
-			"glove": "#17192b"
-		},
-
-		{
-			"id": "trail_dust",
-			"slot": "trail",
-			"name": "Mountain Dust",
-			"desc": "Whatever the path is made of, kicked up behind you.",
-			"cost": 0,
-			"colour": "#9a8f7a"
-		},
-		{
-			"id": "trail_embers",
-			"slot": "trail",
-			"name": "Embers",
-			"desc": "The rock has been going long enough to get warm.",
-			"cost": 7,
-			"colour": "#d4642a"
-		},
-		{
-			"id": "trail_frost",
-			"slot": "trail",
-			"name": "Frost",
-			"desc": "A cold wake, which the Glacier finds presumptuous.",
-			"cost": 12,
-			"colour": "#9fd8e6"
-		},
-		{
-			"id": "trail_starlight",
-			"slot": "trail",
-			"name": "Starlight",
-			"desc": "You are carrying a piece of the sky up a hill.",
-			"cost": 22,
-			"colour": "#cbb6ff"
-		}
+		{"id": "outfit_purple", "slot": "outfit", "name": "Purple", "desc": "How you started, and easy to find in the snow.", "cost": 0, "colour": "#a875ff"},
+		{"id": "outfit_blue", "slot": "outfit", "name": "Sky Blue", "desc": "The colour of the part of the mountain that is not mountain.", "cost": 4, "colour": "#4fb4ff"},
+		{"id": "outfit_green", "slot": "outfit", "name": "Meadow", "desc": "For anyone who liked it better at the bottom.", "cost": 4, "colour": "#6fd44f"},
+		{"id": "outfit_red", "slot": "outfit", "name": "Crimson", "desc": "Goes faster. It does not, but it looks it.", "cost": 6, "colour": "#ff4d4d"},
+		{"id": "outfit_orange", "slot": "outfit", "name": "Rescue Orange", "desc": "So that they can find you.", "cost": 6, "colour": "#ff9a2e"},
+		{"id": "outfit_white", "slot": "outfit", "name": "Marble Man", "desc": "A statue of somebody pushing a boulder.", "cost": 10, "colour": "#f4f1ea"},
+		{"id": "outfit_gold", "slot": "outfit", "name": "Solid Gold", "desc": "He says it is paint.", "cost": 16, "colour": "#ffc933"},
+		{"id": "outfit_rainbow", "slot": "outfit", "name": "Rainbow", "desc": "Every colour, one after another, for ever.", "cost": 30, "colour": "rainbow"},
+		{"id": "hat_none", "slot": "hat", "name": "Bare Head", "desc": "Nothing between you and the weather.", "cost": 0},
+		{"id": "hat_bobble", "slot": "hat", "name": "Bobble Hat", "desc": "Knitted by the same somebody who does the mitts.", "cost": 4, "picture": 0},
+		{"id": "hat_straw", "slot": "hat", "name": "Straw Hat", "desc": "For the first fifty metres, where there is sun.", "cost": 5, "picture": 1},
+		{"id": "hat_miner", "slot": "hat", "name": "Miner's Helmet", "desc": "The light is on. Nobody can turn it off.", "cost": 8, "picture": 2},
+		{"id": "hat_viking", "slot": "hat", "name": "Horned Helmet", "desc": "Historically inaccurate, and very good for morale.", "cost": 12, "picture": 3},
+		{"id": "hat_top", "slot": "hat", "name": "Top Hat", "desc": "One should look respectable when losing a boulder.", "cost": 14, "picture": 4},
+		{"id": "hat_wizard", "slot": "hat", "name": "Wizard Hat", "desc": "If there were a spell for this, you would have used it.", "cost": 18, "picture": 6},
+		{"id": "hat_crown", "slot": "hat", "name": "Crown", "desc": "King of one hill.", "cost": 25, "picture": 5},
+		{"id": "hat_halo", "slot": "hat", "name": "Halo", "desc": "For patience.", "cost": 35, "picture": 7},
+		{"id": "cape_none", "slot": "cape", "name": "No Cape", "desc": "Sensible. Capes get caught on things.", "cost": 0},
+		{"id": "cape_red", "slot": "cape", "name": "Red Cape", "desc": "You know exactly what this is for.", "cost": 6, "colour": "#d93a30", "lining": "#f2c33c"},
+		{"id": "cape_blue", "slot": "cape", "name": "Midnight Cape", "desc": "Dramatic against the snow.", "cost": 9, "colour": "#2f4fb8", "lining": "#9fc4ff"},
+		{"id": "cape_green", "slot": "cape", "name": "Ranger's Cape", "desc": "Smells of the Forest.", "cost": 9, "colour": "#3f8f4a", "lining": "#d9c27a"},
+		{"id": "cape_royal", "slot": "cape", "name": "Royal Cape", "desc": "Purple was once worth more than gold. The edge is gold too.", "cost": 16, "colour": "#7a2fb0", "lining": "#ffd24a"},
+		{"id": "cape_star", "slot": "cape", "name": "Starlit Cape", "desc": "Cut from the sky over the Space Ascent.", "cost": 24, "colour": "#1f2a5c", "lining": "#e8f1ff"},
+		{"id": "gloves_bare", "slot": "gloves", "name": "Bare Hands", "desc": "How you started. Calluses included at no extra charge.", "cost": 0, "skin": "#c79070", "glove": ""},
+		{"id": "gloves_leather", "slot": "gloves", "name": "Worn Leather", "desc": "Honest gloves, gone soft and dark at the palms.", "cost": 3, "skin": "#c79070", "glove": "#5a3c22"},
+		{"id": "gloves_wool", "slot": "gloves", "name": "Wool Mitts", "desc": "Somebody in the Forest knitted these for you. Nobody knows who.", "cost": 5, "skin": "#c79070", "glove": "#8d7a52"},
+		{"id": "gloves_climbing", "slot": "gloves", "name": "Climbing Gloves", "desc": "Reinforced, tacky, and faintly smug about it.", "cost": 9, "skin": "#c79070", "glove": "#2c3d4e"},
+		{"id": "gloves_gilded", "slot": "gloves", "name": "Gilded", "desc": "Entirely impractical. That is the whole idea.", "cost": 18, "skin": "#d8a97e", "glove": "#c9a227"},
+		{"id": "gloves_void", "slot": "gloves", "name": "Vacuum Weave", "desc": "Rated for somewhere with no air and no sympathy.", "cost": 28, "skin": "#b9b4c4", "glove": "#17192b"},
+		{"id": "trail_dust", "slot": "trail", "name": "Mountain Dust", "desc": "Whatever the path is made of, kicked up behind you.", "cost": 0, "colour": "#9a8f7a"},
+		{"id": "trail_embers", "slot": "trail", "name": "Embers", "desc": "The rock has been going long enough to get warm.", "cost": 7, "colour": "#d4642a"},
+		{"id": "trail_frost", "slot": "trail", "name": "Frost", "desc": "A cold wake, which the Glacier finds presumptuous.", "cost": 12, "colour": "#9fd8e6"},
+		{"id": "trail_starlight", "slot": "trail", "name": "Starlight", "desc": "You are carrying a piece of the sky up a hill.", "cost": 22, "colour": "#cbb6ff"}
 	]
 }

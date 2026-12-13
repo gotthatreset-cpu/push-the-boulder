@@ -12,7 +12,7 @@ dest_files=["res://.godot/imported/wind_light.ogg-7e598b4d40d6d8ac27b9a20304b255
 
 [params]
 
-loop=false
+loop=true
 loop_offset=0
 bpm=0
 beat_count=0

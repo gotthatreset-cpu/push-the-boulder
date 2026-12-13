@@ -100,6 +100,10 @@ func _ready() -> void:
 	await _test_prestige_round_trip()
 	await _test_choosing_starts_a_run()
 	await _test_pay_stall_and_resume()
+	await _test_an_empty_bar_loses_the_boulder()
+	await _test_a_fast_climb_stays_in_view()
+	await _test_effects_do_not_pile_up()
+	await _test_hero_powers()
 	await _test_the_top()
 
 	# --- Stage 5 ---
@@ -593,7 +597,7 @@ func _test_pay_stall_and_resume() -> void:
 	await _wait_physics(3)
 	_ok(
 		absf(GameState.altitude() - CampManager.selected_altitude()) < 3.0,
-		"once, and after that from camp (%.1f m)" % GameState.altitude()
+		"once, and after that from the bottom (%.1f m)" % GameState.altitude()
 	)
 
 	# An impossible slope: he must give up rather than stand there.
@@ -607,6 +611,186 @@ func _test_pay_stall_and_resume() -> void:
 	_fresh_economy()
 
 
+## The bar running out ends the climb, and it does not fill again until the
+## next one, which starts at the bottom. Second Wind is the only way out.
+func _test_an_empty_bar_loses_the_boulder() -> void:
+	print("\n-- loop: an empty bar loses the boulder --")
+	_fresh_economy()
+	GameState.best_height = 200.0
+	CampManager.refresh_unlocks()
+	CampManager.select(1)
+	await _wait_physics(5)
+	var pusher := _world.pusher
+	pusher._stamina = 20.0
+	pusher._slip_timer = 0.5
+	await _wait_physics(20)
+	_ok(pusher._stamina <= 20.0, "a slip does not refill it (%.1f)" % pusher._stamina)
+	pusher._slip_timer = 0.0
+	pusher._stamina = 0.5
+	Input.action_press("push")
+	var ticks := 0
+	while GameState.run_active and ticks < 120:
+		await _wait_physics(1)
+		ticks += 1
+	Input.action_release("push")
+	_ok(GameState.ran_dry and not GameState.run_active,
+		"the climb ends when the bar does (%d ticks)" % ticks)
+	await _wait_physics(90)
+	_ok(is_zero_approx(pusher.stamina_ratio()),
+		"and it does not fill back up (%.2f)" % pusher.stamina_ratio())
+	_restart()
+	await _wait_physics(2)
+	_ok(GameState.altitude() < 10.0 and pusher.stamina_ratio() > 0.95,
+		"the next climb is from the bottom with a full bar (%.1f m, %.2f)"
+			% [GameState.altitude(), pusher.stamina_ratio()])
+
+	# Only the climb is lost. Everything he owns or has earned stays.
+	GameState.grit = 12345.0
+	GameState.stardust = 7
+	GameState.legend_points = 3
+	GameState.legend_count = 1
+	GameState.milestones_claimed = 6
+	GameState.boulders_unlocked = ["granite", "marble"]
+	for id: String in ["str_shoulder", "end_lungs", "help_goat"]:
+		UpgradeManager._levels[id] = 4
+	UpgradeManager.recompute()
+	GameState.resume_altitude = 180.0
+	_restart()
+	await _wait_physics(5)
+	var height := GameState.altitude()
+	var owned := GameState.to_dict().duplicate(true)
+	var levels := UpgradeManager._levels.duplicate()
+	var deeds := Achievements.earned_count()
+	pusher._stamina = 0.5
+	Input.action_press("push")
+	ticks = 0
+	while GameState.run_active and ticks < 120:
+		await _wait_physics(1)
+		ticks += 1
+	Input.action_release("push")
+	var dry := GameState.ran_dry
+	_restart()
+	await _wait_physics(2)
+	var after := GameState.to_dict()
+	var lost: Array[String] = []
+	for key: String in ["legend_points", "legend_count", "camps_unlocked",
+			"milestones_claimed", "boulder_id", "boulders_unlocked",
+			"summit_reached", "collected_caches"]:
+		if str(after[key]) != str(owned[key]):
+			lost.append(key)
+	for key: String in ["grit", "best_height", "stardust", "lifetime_grit"]:
+		if float(after[key]) < float(owned[key]):
+			lost.append(key)
+	if UpgradeManager._levels != levels:
+		lost.append("upgrades")
+	if Achievements.earned_count() < deeds:
+		lost.append("achievements")
+	_ok(dry and height > 170.0 and GameState.altitude() < 10.0,
+		"an empty bar resets the climb (%.0f m, then %.0f m)"
+			% [height, GameState.altitude()])
+	_ok(lost.is_empty(), "and nothing else (%s)" % ", ".join(lost))
+	GameState.reset_meta()
+	Prestige.apply_bonuses()
+	_fresh_economy()
+	_restart()
+	await _wait_physics(3)
+
+	GameState.second_wind_chance = 1.0
+	pusher._stamina = 0.5
+	Input.action_press("push")
+	await _wait_physics(20)
+	Input.action_release("push")
+	_ok(GameState.run_active and pusher.stamina_ratio() > 0.8,
+		"unless Second Wind refills it (%.2f)" % pusher.stamina_ratio())
+	_fresh_economy()
+	UpgradeManager.recompute()
+
+	# Left alone he does not stop to rest: the bar only goes down, and one bar is
+	# one climb.
+	_restart()
+	var last := pusher.stamina_ratio()
+	var rose := false
+	ticks = 0
+	while GameState.run_active and ticks < 60 * 60:
+		await _wait_physics(1)
+		ticks += 1
+		rose = rose or pusher.stamina_ratio() > last + 0.0001
+		last = pusher.stamina_ratio()
+	_ok(GameState.ran_dry and not rose,
+		"left alone, he pushes until it is empty (%.0f s, %.1f m)"
+			% [ticks / 60.0, GameState.run_peak_height])
+
+	# And nothing else fills it part-way up: not a new boulder, not a new start.
+	GameState.boulders_unlocked = ["granite", "marble"]
+	_restart()
+	pusher._stamina = 50.0
+	await _wait_physics(2)
+	BoulderCatalog.select("marble")
+	await _wait_physics(4)
+	_ok(pusher.stamina_ratio() < 0.51,
+		"changing boulder does not fill the bar (%.2f)" % pusher.stamina_ratio())
+	var saved := GameState.to_dict()
+	_ok(float(saved["resume_stamina"]) < 0.51,
+		"nor does closing the app (%.2f)" % float(saved["resume_stamina"]))
+	BoulderCatalog.select("granite")
+	await _wait_physics(3)
+	_restart()
+	_ok(pusher.stamina_ratio() > 0.99, "a new climb does")
+
+	# Old ground is cheap, and thin air is not.
+	GameState.best_height = 1000.0
+	GameState.run_start_altitude = 100.0
+	GameState.current_height = 0.0
+	var old_ground := pusher.ground_drain()
+	GameState.best_height = 100.0
+	var new_ground := pusher.ground_drain()
+	GameState.run_start_altitude = 1000.0
+	var thin_air := pusher.ground_drain()
+	_ok(old_ground < new_ground * 0.5 and thin_air > new_ground * 1.5,
+		"known ground is easy and thin air is hard (x%.2f, x%.2f, x%.2f)"
+			% [old_ground, new_ground, thin_air])
+	_fresh_economy()
+	_restart()
+	await _wait_physics(2)
+
+
+## With everything bought he runs up old ground at a hundred kilometres an hour.
+## Both he and the boulder have to stay in the picture.
+func _test_a_fast_climb_stays_in_view() -> void:
+	print("\n-- running up old ground --")
+	_fresh_economy()
+	_make_strong(99)
+	GameState.best_height = 1500.0
+	_restart()
+	await _wait_physics(240)
+	var half := _world.camera_view_metres_portrait * 0.5
+	var eye := _world.camera.position.x / Slope.PIXELS_PER_METRE
+	var rock := _boulder.position.x / Slope.PIXELS_PER_METRE - eye
+	var him := _world.climber.position.x / Slope.PIXELS_PER_METRE - eye
+	_ok(_boulder.velocity > 15.0, "he is quick (%.0f m/s)" % _boulder.velocity)
+	_ok(him > -half + 0.3 and rock < half - _boulder.radius,
+		"and both are in view (him %.1f m, boulder %.1f m, edge %.1f m)"
+			% [him, rock, half])
+	_fresh_economy()
+	UpgradeManager.recompute()
+	_restart()
+	await _wait_physics(3)
+
+
+## Effects reuse what they were given at the start, whatever happens.
+func _test_effects_do_not_pile_up() -> void:
+	print("\n-- effects --")
+	var effects := _world.effects
+	var before := effects.get_child_count()
+	for i in 60:
+		EventBus.upgrade_purchased.emit("str_shoulder", 1)
+		EventBus.milestone_reached.emit(10.0)
+		await _wait_physics(1)
+	_ok(before > 0 and effects.get_child_count() == before,
+		"sixty bursts make no new nodes (%d)" % effects.get_child_count())
+	_ok(effects.get_index() < _world.climber.get_index(), "and they never cover him")
+
+
 ## The end of the game.
 func _test_the_top() -> void:
 	print("\n-- the summit --")
@@ -617,6 +801,7 @@ func _test_the_top() -> void:
 	CampManager.refresh_unlocks()
 	GameState.resume_altitude = 3996.0
 	_restart()
+	var had_touch := (_game.get_node("TouchControls") as CanvasLayer).visible
 	var ticks := 0
 	while GameState.run_active and ticks < 60 * 60:
 		await _wait_physics(1)
@@ -626,7 +811,12 @@ func _test_the_top() -> void:
 		"he gets it to the top (%.0f s, %.1f m)" % [ticks / 60.0, GameState.altitude()]
 	)
 	_world.auto_restart = true
-	await _wait_physics(60 * 9)
+	var hud := _game.get_node("HUD") as CanvasLayer
+	var touch := _game.get_node("TouchControls") as CanvasLayer
+	_ok(not hud.visible and not touch.visible, "nothing is left on the screen but him")
+	await _wait_physics(60 * 5)
+	_ok(_world.climber.cheering, "with the boulder on the top, he cheers")
+	await _wait_physics(60 * 4)
 	var panel := _game.get_node("SummitPanel") as SummitPanel
 	_ok(panel.visible, "the ending is shown")
 	_ok(not GameState.run_active, "and nothing starts over it")
@@ -648,6 +838,8 @@ func _test_the_top() -> void:
 			and GameState.altitude() < 20.0,
 		"and he starts again at the bottom as a Legend (%.1f m)" % GameState.altitude()
 	)
+	_ok(hud.visible and touch.visible == had_touch and not _world.climber.cheering,
+		"with the buttons back as they were, and back to work")
 	GameState.reset_meta()
 	Prestige.apply_bonuses()
 	_fresh_economy()
@@ -1083,18 +1275,16 @@ func _test_high_altitude_run() -> void:
 	)
 
 	# Climbing to 381 m passed the Snowline boundary, so its camp - and every
-	# camp below it - is now open, and CampManager has moved the player to the
-	# highest one. Restoring boulder_start_distance alone does NOT put you back
-	# at the bottom any more, and that is the Stage 4 behaviour working.
+	# camp below it - is now open. Opening one does not move him there.
 	_ok(
 		GameState.camps_unlocked >= 4,
 		"reaching 381 m opened the camps below it (%d open)"
 			% GameState.camps_unlocked
 	)
 	_ok(
-		CampManager.selected() == CampManager.highest_unlocked(),
-		"and moved the player to the highest one (camp %d, %s)"
-			% [CampManager.selected(), CampManager.name_of(CampManager.selected())]
+		CampManager.selected() == 0,
+		"and the next climb still starts at the bottom (%s)"
+			% CampManager.name_of(CampManager.selected())
 	)
 
 	_world.boulder_start_distance = original_distance
@@ -1128,6 +1318,27 @@ func _test_helpers_push() -> void:
 			and _world.crew.walkers().count("villager") == 3,
 		"and they are on the mountain (%s)" % ", ".join(_world.crew.walkers())
 	)
+	# The rope is one line through them all, so it can only look broken where
+	# a knot is not on the picture of whoever is holding it.
+	var sheet := HelperCrew.WALKERS.get_image()
+	if sheet.is_compressed():
+		sheet.decompress()
+	var missed := 0
+	var checked := 0
+	for row in 2:
+		for frame in 8:
+			var bob := (HelperCrew.GOAT_BOB if row == 0
+				else HelperCrew.VILLAGER_BOB) * cos(frame * TAU / 4.0)
+			for knot: Vector2 in (HelperCrew.GOAT_KNOTS if row == 0
+					else HelperCrew.VILLAGER_KNOTS):
+				var px := (knot - Vector2(0.0, bob)) / HelperCrew.WALKER_METRES \
+					* HelperCrew.WALKER_TILE + HelperCrew.WALKER_TILE \
+					* Vector2(frame + 0.5, row + 1.0)
+				checked += 1
+				if sheet.get_pixelv(Vector2i(px)).a < 0.5:
+					missed += 1
+	_ok(missed == 0, "the rope touches everyone on it in every step (%d of %d)"
+		% [checked - missed, checked])
 	# Same place as the first measurement, not the camps that height opened.
 	GameState.best_height = 1.0
 	CampManager.select(0)
@@ -1255,18 +1466,35 @@ func _test_camp_run() -> void:
 			% ZoneManager.zone_name(ZoneManager.current_index)
 	)
 
-	# Somebody with no upgrades cannot start up here, and must not be left here.
-	GameState.gave_up = true
-	_world._on_run_ended(0.0, 0.0)
-	_ok(CampManager.selected() == 3, "a hopeless start moves him down a camp (%d)"
-		% CampManager.selected())
-	GameState.gave_up = false
-	GameState.run_start_altitude = expected + 20.0
-	GameState.current_height = 0.0
-	CampManager._step_back_up()
-	_ok(CampManager.selected() == 4, "and climbing past it moves him back up (%d)"
-		% CampManager.selected())
+	# Somebody with no upgrades cannot push up here: he gives up or loses it,
+	# the boulder goes back down the hill, and the next climb is from the bottom.
+	var waited := 0
+	while GameState.run_active and waited < 60 * 40:
+		await _wait_physics(1)
+		waited += 1
+	_ok(not GameState.run_active, "with no upgrades he cannot push it up here (%.0f s)"
+		% (waited / 60.0))
+	var let_go := _boulder.distance
+	var spin_then := _boulder.spin
+	await _wait_physics(90)
+	_ok(_boulder.distance < let_go - 2.0, "the boulder rolls away down the hill (%.1f m)"
+		% (let_go - _boulder.distance))
+	_ok(_boulder.spin < spin_then - 1.0, "turning the other way")
+	_restart()
+	await _wait_physics(5)
+	_ok(GameState.altitude() < 10.0, "and the next climb starts at the bottom (%.1f m)"
+		% GameState.altitude())
+	_ok(_world.pusher.walking_pace() > GameState.push_walk_speed * 3.0,
+		"where he is quick, having been here before (%.1f m/s)"
+			% _world.pusher.walking_pace())
+	GameState.best_height = GameState.altitude()
+	_ok(is_equal_approx(_world.pusher.walking_pace(), GameState.push_walk_speed),
+		"and no quicker than before on new ground (%.1f m/s)"
+			% _world.pusher.walking_pace())
+	GameState.best_height = 800.0
+	CampManager.select(4)
 	_make_strong(10)
+	await _wait_physics(3)
 	_restart()
 	await _wait_physics(5)
 
@@ -1808,6 +2036,88 @@ func _test_pause_during_a_run() -> void:
 
 ## Waits on process frames rather than physics frames. Needed because the
 ## audio mix and the camera rig both run in _process, not _physics_process.
+## A round button, two seconds of cutscene, and the boulder goes flying.
+func _test_hero_powers() -> void:
+	print("\n-- hero powers --")
+	_fresh_economy()
+	GameState.powers_unlocked.clear()
+	GameState.power_cooldowns.clear()
+	var powers := _world.powers
+	var row := PowerBar.new()
+	add_child(row)
+	row.set_lift(100.0)
+	_restart()
+	await _wait_physics(5)
+	_ok(row.button_count() == 0 and is_zero_approx(row.current_height()),
+		"there are no round buttons before the first one is won")
+	_ok(not powers.use("punch"), "and nothing to use")
+
+	GameState.best_height = 30.0
+	await _wait_physics(5)
+	_ok(GameState.powers_unlocked == (["punch"] as Array[String]),
+		"30 m wins the Flying Punch and only that (%s)" % str(GameState.powers_unlocked))
+	_ok(row.button_count() == 1 and row.current_height() > 40.0,
+		"and its button appears (%.0f px)" % row.current_height())
+
+	# A real key press, through the real input path.
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_1
+	key.pressed = true
+	var from := GameState.altitude()
+	var bar := _player.stamina_ratio()
+	get_viewport().push_input(key)
+	await get_tree().process_frame
+	_ok(GameState.cutscene, "pressing 1 starts the cutscene")
+	var here := _boulder.distance
+	var shown := 0.0
+	var strayed := 0.0
+	while GameState.cutscene and shown < 5.0:
+		# Looked at only while it plays: the blow lands on the frame it ends.
+		strayed = maxf(strayed, absf(_boulder.distance - here))
+		await get_tree().process_frame
+		shown += minf(get_process_delta_time(), 0.05)
+	_ok(absf(shown - 2.0) < 0.2, "it lasts two seconds (%.2f)" % shown)
+	_ok(strayed < 0.001, "and the hill waits for it (%.4f m)" % strayed)
+	_ok(powers.is_carrying(), "then the boulder is struck")
+	_ok(not powers.use("punch"), "and it cannot be used again at once")
+	var loft := 0.0
+	while powers.is_carrying():
+		await get_tree().physics_frame
+		loft = maxf(loft, _boulder.loft)
+	var gained := GameState.altitude() - from
+	var worth := HeroPowers.gain_of(HeroPowers.find("punch"), 30.0)
+	_ok(absf(gained - worth) < 1.0,
+		"it goes up %.1f m, as promised (%.1f)" % [gained, worth])
+	_ok(loft > 1.0 and is_zero_approx(_boulder.loft),
+		"through the air, and back on the ground (%.1f m)" % loft)
+	_ok(_player.stamina_ratio() > bar - 0.06, "without tiring him")
+	_ok(GameState.run_active, "and the climb goes on")
+	_ok(GameState.power_cooldown_left("punch") > 60.0,
+		"it is recharging (%.0f s)" % GameState.power_cooldown_left("punch"))
+
+	# A tap from a second finger, which Godot never turns into a click.
+	GameState.power_cooldowns.clear()
+	var tap := InputEventScreenTouch.new()
+	tap.index = 1
+	tap.position = row.middle_of(0)
+	tap.pressed = true
+	get_viewport().push_input(tap)
+	await get_tree().process_frame
+	_ok(GameState.cutscene, "a second finger can press it")
+	while GameState.cutscene or powers.is_carrying():
+		await get_tree().process_frame
+
+	Prestige.become_legend()
+	GameState.reset_climb()
+	_ok(GameState.powers_unlocked.has("punch"), "a new ascent does not take it away")
+	row.queue_free()
+	GameState.powers_unlocked.clear()
+	GameState.power_cooldowns.clear()
+	_fresh_economy()
+	_restart()
+	await _wait_physics(5)
+
+
 func _wait_frames(frames: int) -> void:
 	for _i: int in frames:
 		await get_tree().process_frame

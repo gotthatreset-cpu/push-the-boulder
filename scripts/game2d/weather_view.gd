@@ -104,16 +104,31 @@ static func _noise(i: int, salt: int) -> float:
 	return fposmod(sin(float(i) * 12.9898 + float(salt) * 78.233) * 43758.5453, 1.0)
 
 
+## Each drop is a sliver: nothing at the top, widest and brightest at the end
+## it falls towards. They were plain lines, which broke up into rows of dots.
 func _draw_rain() -> void:
+	var count := drop_count()
+	if count < 1:
+		return
 	var points := PackedVector2Array()
-	for i in drop_count():
-		var near := lerpf(0.6, 1.0, _noise(i, 3))
+	var colours := PackedColorArray()
+	var corners := PackedInt32Array()
+	for i in count:
+		var near := lerpf(0.55, 1.0, _noise(i, 3))
 		var fall := Vector2(-150.0, 900.0) * near
 		var at := _place(i, fall, near)
-		points.append(at)
-		points.append(at + fall * 0.026)
-	if points.size() > 1:
-		draw_multiline(points, RAIN_COLOUR, 1.4)
+		var end := at + fall * 0.044
+		var half := Vector2(1.5 * near, 0.0)
+		points.append_array([at, end - half, end + half, end + fall * 0.004])
+		var bright := Color(RAIN_COLOUR, 0.62 * near * near)
+		colours.append_array([Color(RAIN_COLOUR, 0.0), bright, bright, bright])
+		var first := i * 4
+		corners.append_array([
+			first, first + 1, first + 2, first + 1, first + 3, first + 2
+		])
+	RenderingServer.canvas_item_add_triangle_array(
+		get_canvas_item(), corners, points, colours
+	)
 
 
 func _draw_snow() -> void:

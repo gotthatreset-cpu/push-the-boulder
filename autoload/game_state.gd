@@ -73,6 +73,14 @@ var boulder_id: String = "granite"
 ## for becoming a Legend would be a punishment, not a reward.
 var boulders_unlocked: Array[String] = ["granite"]
 
+## Hero powers: which he has won, and the seconds left on any that are
+## recharging. Won for good - neither the bottom of the mountain nor becoming a
+## Legend takes one away. scripts/game2d/hero_powers.gd owns what they do.
+var powers_unlocked: Array[String] = []
+var power_cooldowns: Dictionary = {}
+## True while a power's cutscene is playing. The world stands still for it.
+var cutscene: bool = false
+
 # --- Current run ---
 var run_active: bool = false
 ## Height climbed SINCE THIS RUN BEGAN. This is what the economy pays for and
@@ -84,10 +92,12 @@ var run_time: float = 0.0
 var at_summit: bool = false
 ## This run ended because he could get the boulder no higher.
 var gave_up: bool = false
+## This run ended because the stamina bar ran out.
+var ran_dry: bool = false
 ## Seconds since this run last gained height.
 var _stuck_for: float = 0.0
 var _stuck_from: float = 0.0
-## Long enough for a full rest and another try. Without this a climber too weak
+## A long bar is no use if the slope is too much for him. Without this a climber too weak
 ## for the slope stood under it for ever, earning nothing: now he goes back to
 ## camp, and the climb up to the hard part is what pays for getting past it.
 const GIVE_UP_AFTER := 20.0
@@ -98,6 +108,10 @@ var _paid_height: float = 0.0
 ## Where the run was when the game was last saved, or 0. Closing the app must
 ## not send the rock back down to the last camp.
 var resume_altitude: float = 0.0
+## How full the stamina bar is now, and how full it was then. Closing the app
+## or changing boulder must not be a way to fill it.
+var stamina_left: float = 1.0
+var resume_stamina: float = 1.0
 
 ## Height of the mountain where this run started, set by RunController from
 ## the path's own geometry.
@@ -112,15 +126,19 @@ var run_start_altitude: float = 0.0
 # --- Stat block: baseline values, owned by UpgradeManager at runtime ---
 var push_force_mult: float = 1.0
 ## Scales how low stamina has to fall before the hands start to slip. Lower is
-## better, and the climber pushes on for longer before he rests.
+## better.
 var slip_danger_mult: float = 1.0
 ## Share of gravity held off while the hands are on the rock but not pushing.
 ## Boulder2D.BRACE_FRACTION says why there is one at all.
 var brace_fraction: float = Boulder2D.BRACE_FRACTION
 var stamina_max: float = 100.0
 var stamina_drain_mult: float = 1.0
-var stamina_regen_mult: float = 1.0
-var regain_grip_at: float = 0.25
+## How much ground he has climbed before tires him, on top of
+## Pusher.KNOWN_GROUND_DRAIN.
+var known_ground_drain_mult: float = 1.0
+## Stamina cost multiplier for the lower half of the bar. An empty bar loses
+## the boulder, so making the last of it last is worth paying for.
+var low_stamina_drain_mult: float = 1.0
 var second_wind_chance: float = 0.0
 var slip_resistance: float = 0.0
 var slip_severity_mult: float = 1.0
@@ -219,6 +237,7 @@ func start_run() -> void:
 	run_grit = 0.0
 	at_summit = false
 	gave_up = false
+	ran_dry = false
 	_stuck_for = 0.0
 	_stuck_from = 0.0
 	_paid_height = 0.0
@@ -430,6 +449,10 @@ func note_slip() -> void:
 	lifetime_slips += 1
 
 
+func power_cooldown_left(id: String) -> float:
+	return float(power_cooldowns.get(id, 0.0))
+
+
 # ------------------------------------------------------------------ counters
 
 ## Add to an open-ended counter. Creating it if it does not exist is
@@ -485,7 +508,10 @@ func to_dict() -> Dictionary:
 		# list is written as a plain array of ints and rebuilt on load.
 		"collected_caches": collected_caches.keys(),
 		"summit_reached": summit_reached,
+		"powers_unlocked": powers_unlocked,
+		"power_cooldowns": power_cooldowns,
 		"resume_altitude": peak_altitude() if run_active else resume_altitude,
+		"resume_stamina": stamina_left if run_active else resume_stamina,
 	}
 
 
@@ -518,7 +544,19 @@ func from_dict(data: Dictionary) -> void:
 	lifetime_stardust = maxi(0, int(data.get("lifetime_stardust", 0)))
 	summit_reached = bool(data.get("summit_reached", false))
 	resume_altitude = maxf(0.0, float(data.get("resume_altitude", 0.0)))
+	resume_stamina = clampf(float(data.get("resume_stamina", 1.0)), 0.0, 1.0)
 	_income.clear()
+
+	powers_unlocked.clear()
+	var saved_powers: Variant = data.get("powers_unlocked", [])
+	if typeof(saved_powers) == TYPE_ARRAY:
+		for entry: Variant in (saved_powers as Array):
+			powers_unlocked.append(String(entry))
+	power_cooldowns.clear()
+	var saved_waits: Variant = data.get("power_cooldowns", {})
+	if typeof(saved_waits) == TYPE_DICTIONARY:
+		for key: Variant in (saved_waits as Dictionary):
+			power_cooldowns[String(key)] = float((saved_waits as Dictionary)[key])
 
 	counters.clear()
 	var saved_counters: Variant = data.get("counters", {})
@@ -547,6 +585,7 @@ func reset_climb() -> void:
 	at_summit = false
 	_paid_height = 0.0
 	resume_altitude = 0.0
+	resume_stamina = 1.0
 	current_height = 0.0
 	run_peak_height = 0.0
 	run_time = 0.0
@@ -569,6 +608,8 @@ func reset_meta() -> void:
 	stardust = 0
 	lifetime_stardust = 0
 	counters.clear()
+	powers_unlocked.clear()
+	power_cooldowns.clear()
 	legend_points = 0
 	legend_count = 0
 	legend_grit_mult = 1.0

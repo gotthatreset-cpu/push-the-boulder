@@ -196,10 +196,19 @@ func equip(id: String) -> bool:
 
 # ------------------------------------------------------------- applied values
 
+## Slot -> item id, shown instead of what he has on. Only the Looks page sets
+## it, and only while it draws its own picture of him.
+var trying: Dictionary = {}
+
+
+func _worn(slot_id: String) -> Dictionary:
+	return definition(String(trying.get(slot_id, equipped_in(slot_id))))
+
+
 ## Skin and glove colours. The climber tints his glove layer with the second;
 ## an empty one means bare hands.
 func arm_colours() -> Dictionary:
-	var item := definition(equipped_in("gloves"))
+	var item := _worn("gloves")
 	var skin := Color(0.78, 0.56, 0.44)
 	var glove := Color(0, 0, 0, 0)
 
@@ -213,9 +222,32 @@ func arm_colours() -> Dictionary:
 	return { "skin": skin, "glove": glove, "gloved": glove.a > 0.0 }
 
 
+## What he is dressed in. "rainbow" goes round all of them.
+func outfit_colour() -> Color:
+	var hex := String(_worn("outfit").get("colour", ""))
+	if hex == "rainbow":
+		return Color.from_hsv(
+			fposmod(Time.get_ticks_msec() * 0.00009, 1.0), 0.52, 1.0)
+	return Color(hex) if hex.is_valid_html_color() else Color(0.66, 0.46, 1.0)
+
+
+## Which picture on the hat sheet, or -1 for a bare head.
+func hat_picture() -> int:
+	return int(_worn("hat").get("picture", -1))
+
+
+## The cape's colour and its lining's, or nothing at all.
+func cape_colours() -> Array[Color]:
+	var item := _worn("cape")
+	var hex := String(item.get("colour", ""))
+	if not hex.is_valid_html_color():
+		return []
+	return [Color(hex), Color(String(item.get("lining", hex)))]
+
+
 ## Colour for the boulder's dust trail.
 func trail_colour() -> Color:
-	var item := definition(equipped_in("trail"))
+	var item := _worn("trail")
 	var hex := String(item.get("colour", ""))
 	if hex.is_valid_html_color():
 		return Color(hex)

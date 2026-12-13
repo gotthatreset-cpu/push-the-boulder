@@ -29,6 +29,13 @@ const ROPE := Color(0.70, 0.58, 0.36)
 const GOAT_STRIDE := 0.64
 const VILLAGER_STRIDE := 1.08
 const PULLEY_EVERY := 14.0
+## Where the rope touches them, in metres from the feet: the ring on a goat's
+## collar; a villager's shoulder and then his fist.
+const GOAT_KNOTS: Array[Vector2] = [Vector2(0.105, -0.90)]
+const VILLAGER_KNOTS: Array[Vector2] = [Vector2(0.11, -1.24), Vector2(0.36, -1.12)]
+const GOAT_BOB := 0.018
+const VILLAGER_BOB := 0.02
+const ROPE_TAIL := Vector2(0.05, 0.24)
 
 var slope: Slope
 var boulder: Boulder2D
@@ -108,27 +115,78 @@ func _draw() -> void:
 		var at := maxf(here - boulder.radius - 1.36, 0.0)
 		_prop(self, ARM, _foot(at), -slope.incline_at_distance(at))
 
-	var next := here + boulder.radius + 0.35
+	_draw_rope_team()
+
+
+## Everyone on the rope, nearest the rock first: where his feet are, how he
+## leans, which picture he is in, and where the rope touches him.
+func rope_team() -> Array[Dictionary]:
+	var team: Array[Dictionary] = []
+	var next := boulder.distance + boulder.radius + 0.35
 	for who: String in walkers():
 		var goat := who == "goat"
 		next += 0.75 if goat else 0.55
 		var lean := -slope.incline_at_distance(next) if goat else 0.0
 		var foot := _foot(next)
-		var tied := Vector2(-0.05, -0.90) if goat else Vector2(-0.40, -1.24)
-		draw_line(
-			axle, foot + (tied * Slope.PIXELS_PER_METRE).rotated(lean),
-			ROPE, 2.0, true
-		)
 		var stride := GOAT_STRIDE if goat else VILLAGER_STRIDE
 		var frame := wrapi(floori(next / stride * 8.0), 0, 8)
-		var side := WALKER_METRES * Slope.PIXELS_PER_METRE
-		draw_set_transform(foot, lean)
+		# They rise and fall twice a cycle, and the knots go with them.
+		var bob := (GOAT_BOB if goat else VILLAGER_BOB) * cos(frame * TAU / 4.0)
+		var knots := PackedVector2Array()
+		for knot: Vector2 in (GOAT_KNOTS if goat else VILLAGER_KNOTS):
+			knots.append(foot + ((knot - Vector2(0.0, bob))
+				* Slope.PIXELS_PER_METRE).rotated(lean))
+		team.append({
+			"goat": goat, "at": next, "foot": foot, "lean": lean, "frame": frame,
+			"knots": knots,
+		})
+		next += 0.75 if goat else 0.55
+	return team
+
+
+## ONE rope, from the rock through everybody to the last pair of hands. Each
+## of them used to have his own, with more of it painted on the villager, and
+## the pieces did not meet.
+func _draw_rope_team() -> void:
+	var team := rope_team()
+	if team.is_empty():
+		return
+	var rope := PackedVector2Array([boulder.position])
+	for one: Dictionary in team:
+		rope.append_array(one["knots"])
+	if not bool(team.back()["goat"]):
+		# What is left over hangs out of the last one's fist.
+		rope.append(rope[rope.size() - 1] + ROPE_TAIL * Slope.PIXELS_PER_METRE)
+	_rope(rope)
+
+	var side := WALKER_METRES * Slope.PIXELS_PER_METRE
+	for one: Dictionary in team:
+		draw_set_transform(one["foot"], one["lean"])
 		draw_texture_rect_region(
 			WALKERS, Rect2(-side * 0.5, -side, side, side),
-			Rect2(Vector2(frame, 0 if goat else 1) * WALKER_TILE, WALKER_TILE)
+			SpriteTint.tile_rect(
+				one["frame"], 0 if one["goat"] else 1, WALKER_TILE)
 		)
-		draw_set_transform(Vector2.ZERO)
-		next += 0.75 if goat else 0.55
+	draw_set_transform(Vector2.ZERO)
+
+	# It passes behind a goat, but over a villager's near shoulder and arm.
+	var at := 1
+	for one: Dictionary in team:
+		var knots: PackedVector2Array = one["knots"]
+		if not one["goat"]:
+			var from := rope[at - 1]
+			var back := knots[0] + (from - knots[0]).limit_length(
+				0.30 * Slope.PIXELS_PER_METRE)
+			var over := PackedVector2Array([back])
+			over.append_array(knots)
+			if one == team.back():
+				over.append(rope[rope.size() - 1])
+			_rope(over)
+		at += knots.size()
+
+
+func _rope(points: PackedVector2Array) -> void:
+	draw_polyline(points, ROPE, 2.5, true)
 
 
 func _foot(distance: float) -> Vector2:

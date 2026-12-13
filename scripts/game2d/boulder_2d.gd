@@ -34,6 +34,15 @@ signal rolled_back
 ## covers, and getting it wrong silently scales the rock away from its own
 ## physics radius.
 const ROLL_SHEET: Texture2D = preload("res://assets/sprites/boulder_roll.png")
+## The ones that are more than a colour, from make_special_boulders.py. Frame
+## for frame the same roll. Loaded when first pushed: each is 8 MB of picture,
+## and he only has one of them in his hands.
+const OWN_SHEETS := {
+	"marble": "res://assets/sprites/boulder_marble.png",
+	"gold": "res://assets/sprites/boulder_gold.png",
+	"crystal": "res://assets/sprites/boulder_crystal.png",
+	"meteorite": "res://assets/sprites/boulder_meteorite.png",
+}
 const SHEET_FRAMES := 32
 const SHEET_COLUMNS := 8
 const SHEET_TILE := 256.0
@@ -46,8 +55,8 @@ const SPRITE_SPAN := 2.32 / 2.0
 ## hole. Dividing the colour back out puts the mid-tone where the flat
 ## drawing used to be, and the peak is used to stop a pale boulder clipping
 ## to white.
-const SHEET_MEAN := 0.556
-const SHEET_PEAK := 0.753
+const SHEET_MEAN := 0.532
+const SHEET_PEAK := 0.773
 
 ## Radius in metres. Drives the drawn size and the mass together, so changing
 ## boulder type stays one number.
@@ -144,6 +153,10 @@ var _rolled_back_fired: bool = false
 ## Light the rock gives off, with the strength in alpha. Clear for plain stone.
 var glow := Color(0.0, 0.0, 0.0, 0.0): set = _set_glow
 
+## Which boulder it is, by its id in boulders.json.
+var kind: String = "granite": set = _set_kind
+var _own_sheet: Texture2D = null
+
 var _body_colour := Color(0.47, 0.45, 0.43)
 var _shade_colour := Color(0.33, 0.31, 0.30)
 var _speck_colour := Color(0.58, 0.56, 0.53)
@@ -199,9 +212,32 @@ func set_colours(body: Color, shade: Color, speck: Color) -> void:
 	queue_redraw()
 
 
+func _set_kind(value: String) -> void:
+	if value == kind:
+		return
+	kind = value
+	_own_sheet = load(OWN_SHEETS[kind]) as Texture2D if OWN_SHEETS.has(kind) else null
+	queue_redraw()
+
+
+## The rolling pictures of whichever boulder this is.
+func sheet() -> Texture2D:
+	return _own_sheet if _own_sheet != null else ROLL_SHEET
+
+
 func _set_glow(value: Color) -> void:
 	glow = value
 	queue_redraw()
+
+
+## Set while a hero power has the rock: nothing on the hill slows it.
+var unstoppable: bool = false:
+	set(value):
+		unstoppable = value
+		if not value:
+			loft = 0.0
+## How far off the ground it is, in metres.
+var loft: float = 0.0
 
 
 func freeze(value: bool) -> void:
@@ -285,6 +321,18 @@ func height() -> float:
 	return _slope.height_at_distance(distance)
 
 
+## Put the rock somewhere, rolling, with `off_ground` metres of air under it. A
+## hero power does this instead of pushing.
+func carry_to(where: float, delta: float, off_ground: float) -> void:
+	var moved := where - distance
+	distance = where
+	velocity = moved / maxf(delta, 0.0001)
+	loft = off_ground
+	spin += moved / maxf(radius, 0.01)
+	_track_rollback()
+	_sync_transform()
+
+
 ## Advance the simulation. `push_force` is newtons along the hill, already
 ## scaled by stats, stamina and surface by whoever is pushing.
 func step(delta: float, push_force: float) -> void:
@@ -346,6 +394,10 @@ func brace_share() -> float:
 ## Something loose has hit the rock. Momentum is shared out, so the same stone
 ## that checks Crystal hardly troubles the Meteorite.
 func struck_by(other_mass: float, other_velocity: float) -> void:
+	if unstoppable:
+		# A loose stone does not slow a boulder a superhero has just hit.
+		EventBus.boulder_impact.emit(6.0, position)
+		return
 	var closing := velocity - other_velocity
 	if closing <= 0.0:
 		return
@@ -373,6 +425,8 @@ func apply_force(newtons: float) -> void:
 
 ## A slip: the rock gets away from you by `severity` metres of momentum.
 func slip(severity: float) -> void:
+	if unstoppable:
+		return
 	velocity -= absf(severity)
 	slipped.emit(severity)
 
@@ -382,7 +436,7 @@ func _sync_transform() -> void:
 		return
 	# Sit the rock's centre one radius off the surface, along the normal.
 	var surface_point := _slope.point_at_distance(distance)
-	var centre := surface_point + _slope.normal_at(distance) * radius
+	var centre := surface_point + _slope.normal_at(distance) * (radius + loft)
 	position = Slope.to_pixels(centre)
 	queue_redraw()
 
@@ -452,8 +506,8 @@ func _draw_rendered_rock(r: float) -> void:
 	# or the stone comes out undersized against its own collision radius.
 	var half := r * SPRITE_SPAN
 	draw_texture_rect_region(
-		ROLL_SHEET, Rect2(-half, -half, half * 2.0, half * 2.0), source,
-		_sprite_tint()
+		sheet(), Rect2(-half, -half, half * 2.0, half * 2.0), source,
+		sheet_tint()
 	)
 
 
@@ -461,5 +515,9 @@ func _draw_rendered_rock(r: float) -> void:
 ## lands at the brightness it is meant to be. SpriteTint explains why; the
 ## hillside scatter sheets need exactly the same correction, so the sum lives
 ## in one place rather than in each thing that draws a grey render.
-func _sprite_tint() -> Color:
+##
+## Only Granite's is grey. The others are already the colour they should be.
+func sheet_tint() -> Color:
+	if _own_sheet != null:
+		return Color.WHITE
 	return SpriteTint.for_colour(_body_colour, SHEET_MEAN, SHEET_PEAK)
